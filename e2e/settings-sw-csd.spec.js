@@ -3,9 +3,8 @@
 //
 // Verifies:
 //   - The two new tabs are present
-//   - The CSD tab has step-by-step instructions
-//   - The "Abrir portal.sw.com.mx" button opens a new tab to the
-//     external portal (target="_blank")
+//   - The CSD tab renders the internal upload form (.cer + .key +
+//     password) and the submit button enables once all fields are set
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -58,27 +57,35 @@ test.describe('Settings — SW.com.mx & CSD', () => {
     await expect(page.getByRole('button', { name: /Certificados/ })).toBeVisible();
   });
 
-  test('CSD tab shows the step-by-step and the open-portal button', async ({ page, context }) => {
+  test('CSD tab shows the internal upload form', async ({ page, context }) => {
     await setupAuth(context, OWNER);
     await stubTeamList(context);
     await stubMe(context, OWNER);
     await context.route(/\/api\/users\/me\/emisor-config/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { sw_config: { swUserId: 'mock-123', email: 'owner@nefesh.local' } } }) })
     );
+    // No CSD saved yet
+    await context.route('**/api/csd/certificado', (route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'No hay ningún CSD guardado', code: 'MISSING_CSD' }) })
+    );
     await page.goto('http://localhost:3003/settings', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /Certificados/ }).click();
 
-    // Step-by-step
     await expect(page.locator('h2', { hasText: 'Certificados de Sello Digital' })).toBeVisible();
-    await expect(page.locator('text=portal.sw.com.mx').first()).toBeVisible();
-    await expect(page.locator('text=mismas credenciales').first()).toBeVisible();
-    await page.screenshot({ path: path.join(SHOT_DIR, '01-csd-tab.png'), fullPage: true });
+    await expect(page.locator('text=No hay ningún CSD guardado')).toBeVisible();
+    await expect(page.locator('#csd_cer')).toBeVisible();
+    await expect(page.locator('#csd_key')).toBeVisible();
+    await expect(page.locator('#csd_password')).toBeVisible();
 
-    // Open portal button — verify it has target="_blank" and the
-    // right href. We don't actually navigate to avoid hitting the
-    // external URL from the test runner.
-    const openBtn = page.getByRole('button', { name: /Abrir portal\.sw\.com\.mx/ });
-    await expect(openBtn).toBeVisible();
+    // Submit disabled until files + password are set
+    const submit = page.getByRole('button', { name: /Subir CSD/ });
+    await expect(submit).toBeDisabled();
+    await page.setInputFiles('#csd_cer', { name: 'certificado.cer', mimeType: 'application/x-x509-cert', buffer: Buffer.from([0x30]) });
+    await page.setInputFiles('#csd_key', { name: 'llave.key', mimeType: 'application/octet-stream', buffer: Buffer.from([0x30]) });
+    await page.fill('#csd_password', '12345678a');
+    await expect(submit).toBeEnabled();
+
+    await page.screenshot({ path: path.join(SHOT_DIR, '01-csd-tab.png'), fullPage: true });
   });
 
   test('SW.com.mx tab shows the existing account info', async ({ page, context }) => {

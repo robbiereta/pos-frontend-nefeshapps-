@@ -50,7 +50,7 @@ const formatDate = (dateStr) => {
 
 export default function CashDrawer() {
   const navigate = useNavigate();
-  const [step, setStep] = useState('form'); // form, preview, success
+  const [step, setStep] = useState('form'); // form, select, preview, success
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const toast = useToast();
@@ -59,6 +59,8 @@ export default function CashDrawer() {
     endDate: new Date().toISOString().split('T')[0],
   });
   const [cutoffData, setCutoffData] = useState(null);
+  const [salesList, setSalesList] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [cutoffHistory, setCutoffHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [savedCutoffId, setSavedCutoffId] = useState(null);
@@ -91,6 +93,40 @@ export default function CashDrawer() {
     });
   };
 
+  const saleKey = (sale) => String(sale._id || sale.id);
+
+  const computeCutoffTotals = (sales) => {
+    const totalAmount = sales.reduce((sum, sale) => sum + (sale.total || 0), 0);
+
+    // Prefer the real fiscal fields per sale; fall back to the 16% heuristic
+    // only when no sale carries subtotal/tax data.
+    const hasFiscalFields = sales.some((sale) => sale.subtotal > 0);
+    const subtotal = hasFiscalFields
+      ? sales.reduce((sum, sale) => sum + (sale.subtotal || 0), 0)
+      : totalAmount / 1.16;
+    const iva = hasFiscalFields
+      ? sales.reduce((sum, sale) => sum + (sale.totalImpuestosTrasladados || 0), 0)
+      : totalAmount - subtotal;
+
+    const group = (keyFn) =>
+      sales.reduce((acc, sale) => {
+        const key = keyFn(sale);
+        if (!acc[key]) acc[key] = { count: 0, total: 0 };
+        acc[key].count += 1;
+        acc[key].total += sale.total || 0;
+        return acc;
+      }, {});
+
+    return {
+      totalSales: sales.length,
+      totalAmount,
+      subtotal,
+      iva,
+      byPaymentMethod: group((sale) => sale.formaPago || 'Efectivo'),
+      byStatus: group((sale) => sale.status || 'pendiente de facturar'),
+    };
+  };
+
   const handleGenerateCutoff = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -104,57 +140,59 @@ export default function CashDrawer() {
       const startDate = new Date(formData.startDate + 'T00:00:00');
       const endDate = new Date(formData.endDate + 'T23:59:59');
 
-      const filteredSales = salesArray.filter(sale => {
+      // The backend rejects sale lines without a positive total
+      const filteredSales = salesArray.filter((sale) => {
         const saleDate = new Date(sale.saleDate);
-        return saleDate >= startDate && saleDate <= endDate;
+        return saleDate >= startDate && saleDate <= endDate
+          && Number.isFinite(sale.total) && sale.total > 0;
       });
 
-      // Calculate totals
-      const totalAmount = filteredSales.reduce((sum, sale) => sum + (sale.total || 0), 0);
-      const subtotal = totalAmount / 1.16;
-      const iva = totalAmount - subtotal;
+      if (filteredSales.length === 0) {
+        setError('No hay ventas en ese periodo.');
+        return;
+      }
 
-      // Group by payment method
-      const byPaymentMethod = {};
-      filteredSales.forEach(sale => {
-        const method = sale.formaPago || 'Efectivo';
-        if (!byPaymentMethod[method]) {
-          byPaymentMethod[method] = { count: 0, total: 0 };
-        }
-        byPaymentMethod[method].count += 1;
-        byPaymentMethod[method].total += sale.total || 0;
-      });
-
-      // Group by status
-      const byStatus = {};
-      filteredSales.forEach(sale => {
-        const status = sale.status || 'pendiente de facturar';
-        if (!byStatus[status]) {
-          byStatus[status] = { count: 0, total: 0 };
-        }
-        byStatus[status].count += 1;
-        byStatus[status].total += sale.total || 0;
-      });
-
-      setCutoffData({
-        startDate: formData.startDate,
-        endDate: formData.endDate,
-        generatedAt: new Date().toLocaleString('es-MX'),
-        totalSales: filteredSales.length,
-        totalAmount,
-        subtotal,
-        iva,
-        byPaymentMethod,
-        byStatus,
-        sales: filteredSales,
-      });
-
-      setStep('preview');
+      setSalesList(filteredSales);
+      setSelectedIds(new Set(filteredSales.map(saleKey)));
+      setStep('select');
     } catch (err) {
-      setError('Error al generar el corte de caja: ' + err.message);
+      setError('Error al obtener las ventas: ' + err.message);
     } finally {
       setLoading(false);
     }
+  };
+
+  const toggleSale = (key) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleAllSales = () => {
+    setSelectedIds((prev) =>
+      prev.size === salesList.length ? new Set() : new Set(salesList.map(saleKey))
+    );
+  };
+
+  const handleContinueWithSelection = () => {
+    const selectedSales = salesList.filter((sale) => selectedIds.has(saleKey(sale)));
+    if (selectedSales.length === 0) {
+      setError('Selecciona al menos una venta para el corte.');
+      return;
+    }
+
+    setCutoffData({
+      startDate: formData.startDate,
+      endDate: formData.endDate,
+      generatedAt: new Date().toLocaleString('es-MX'),
+      ...computeCutoffTotals(selectedSales),
+      sales: selectedSales,
+    });
+    setError(null);
+    setStep('preview');
   };
 
   const handlePrint = () => {
@@ -237,6 +275,8 @@ export default function CashDrawer() {
   const handleNewCutoff = () => {
     setStep('form');
     setCutoffData(null);
+    setSalesList([]);
+    setSelectedIds(new Set());
     setSavedCutoffId(null);
     setFormData({
       startDate: new Date().toISOString().split('T')[0],
@@ -292,6 +332,149 @@ export default function CashDrawer() {
       setLoading(false);
     }
   };
+
+  if (step === 'select' && salesList.length > 0) {
+    const selectedSales = salesList.filter((sale) => selectedIds.has(saleKey(sale)));
+    const selection = computeCutoffTotals(selectedSales);
+    return (
+      <div style={{ padding: '2rem' }}>
+        <div style={{ marginBottom: '1rem' }}>
+          <button
+            onClick={handleNewCutoff}
+            style={{
+              backgroundColor: '#6b7280',
+              color: 'white',
+              border: 'none',
+              padding: '0.5rem 1rem',
+              borderRadius: '4px',
+              cursor: 'pointer'
+            }}
+          >
+            ← Cambiar fechas
+          </button>
+        </div>
+
+        <div className="card">
+          <h3 style={{ marginBottom: '0.5rem' }}>Selecciona las ventas del corte</h3>
+          <p style={{ color: 'var(--gray-500)', marginBottom: '1rem' }}>
+            {formatDate(formData.startDate)} - {formatDate(formData.endDate)} · {salesList.length} ventas en el periodo
+          </p>
+
+          {error && <div className="error-message">{error}</div>}
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: 'var(--gray-100)', borderBottom: '2px solid var(--gray-300)' }}>
+                  <th style={{ padding: '0.75rem', textAlign: 'center', width: '3rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.size === salesList.length}
+                      ref={(el) => { if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < salesList.length; }}
+                      onChange={toggleAllSales}
+                      title="Seleccionar todas"
+                    />
+                  </th>
+                  <th style={{ padding: '0.75rem', textAlign: 'left' }}>Folio</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'left' }}>Fecha</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'center' }}>Forma de Pago</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'center' }}>Estado</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'right' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {salesList.map((sale, idx) => {
+                  const key = saleKey(sale);
+                  const checked = selectedIds.has(key);
+                  return (
+                    <tr
+                      key={key}
+                      style={{
+                        borderBottom: '1px solid var(--gray-200)',
+                        backgroundColor: checked ? 'var(--blue-50, #eff6ff)' : (idx % 2 === 0 ? 'white' : 'var(--gray-50)')
+                      }}
+                    >
+                      <td style={{ padding: '0.75rem', textAlign: 'center' }}>
+                        <input type="checkbox" checked={checked} onChange={() => toggleSale(key)} />
+                      </td>
+                      <td style={{ padding: '0.75rem' }}>{sale.folio || key.slice(-6)}</td>
+                      <td style={{ padding: '0.75rem' }}>{formatDate(sale.saleDate)}</td>
+                      <td style={{ padding: '0.75rem', textAlign: 'center' }}>{getPaymentMethodName(sale.formaPago)}</td>
+                      <td style={{ padding: '0.75rem', textAlign: 'center' }}>
+                        <span style={{
+                          display: 'inline-block',
+                          backgroundColor: sale.status === 'facturado' ? '#10b981' : '#f59e0b',
+                          color: 'white',
+                          padding: '0.25rem 0.75rem',
+                          borderRadius: '12px',
+                          fontSize: '0.75rem',
+                          fontWeight: '500'
+                        }}>
+                          {sale.status === 'facturado' ? '✓' : '⏳'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 'bold' }}>
+                        ${(sale.total || 0).toFixed(2)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginTop: '1.5rem',
+            padding: '1rem',
+            backgroundColor: 'var(--gray-50)',
+            borderRadius: '8px'
+          }}>
+            <div>
+              <strong>{selectedSales.length}</strong> seleccionadas · Total{' '}
+              <strong>${selection.totalAmount.toFixed(2)}</strong>
+              {selectedSales.length > 0 && (
+                <> · IVA ${selection.iva.toFixed(2)}</>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '1rem' }}>
+              <button
+                onClick={handleNewCutoff}
+                style={{
+                  backgroundColor: '#6b7280',
+                  color: 'white',
+                  border: 'none',
+                  padding: '0.75rem 1.5rem',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                  fontWeight: '500'
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleContinueWithSelection}
+                disabled={selectedSales.length === 0}
+                style={{
+                  backgroundColor: selectedSales.length === 0 ? '#d1d5db' : '#3b82f6',
+                  color: 'white',
+                  border: 'none',
+                  padding: '0.75rem 1.5rem',
+                  borderRadius: '4px',
+                  cursor: selectedSales.length === 0 ? 'not-allowed' : 'pointer',
+                  fontWeight: '600'
+                }}
+              >
+                Crear corte con {selectedSales.length} venta{selectedSales.length === 1 ? '' : 's'} →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (step === 'preview' && cutoffData) {
     return (

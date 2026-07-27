@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { userService } from '../services/api';
+import { obtenerEstadoCsd, subirCsd } from '../services/csdService';
 import { useToast } from '../components/ui/Toast.jsx';
 import Button from '../components/ui/Button';
 import './Settings.css';
@@ -40,6 +41,14 @@ export default function Settings() {
 
   const [swInfo, setSwInfo] = useState(null);
   const [swResponse, setSwResponse] = useState(null);
+
+  // CSD interno state
+  const [csdEstado, setCsdEstado] = useState(null);
+  const [csdCargando, setCsdCargando] = useState(false);
+  const [csdSubiendo, setCsdSubiendo] = useState(false);
+  const [csdCerFile, setCsdCerFile] = useState(null);
+  const [csdKeyFile, setCsdKeyFile] = useState(null);
+  const [csdPassword, setCsdPassword] = useState('');
 
   // Cargar datos al montar
   useEffect(() => {
@@ -178,6 +187,47 @@ export default function Settings() {
       setError(err.message || 'Error actualizando configuración');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadCsdEstado = async () => {
+    setCsdCargando(true);
+    try {
+      setCsdEstado(await obtenerEstadoCsd());
+    } catch (err) {
+      toast.error(err.message || 'Error consultando el CSD');
+    } finally {
+      setCsdCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'csd') loadCsdEstado();
+  }, [activeTab]);
+
+  const handleSubirCsd = async (e) => {
+    e.preventDefault();
+    if (!csdCerFile || !csdKeyFile) {
+      toast.error('Selecciona los archivos .cer y .key entregados por el SAT');
+      return;
+    }
+    setCsdSubiendo(true);
+    try {
+      const data = await subirCsd({
+        cerFile: csdCerFile,
+        keyFile: csdKeyFile,
+        password: csdPassword,
+      });
+      setCsdEstado(data);
+      setCsdPassword('');
+      setCsdCerFile(null);
+      setCsdKeyFile(null);
+      e.currentTarget.reset();
+      toast.success('CSD guardado y verificado');
+    } catch (err) {
+      toast.error(err.message || 'Error subiendo el CSD');
+    } finally {
+      setCsdSubiendo(false);
     }
   };
 
@@ -508,119 +558,128 @@ export default function Settings() {
             </div>
           )}
 
-          {/* TAB: SW.COM.MX */}
-          {activeTab === 'sw' && swInfo && (
-            <div className="tab-content">
-              <div className="card">
-                <h2>Integración SW.com.mx</h2>
-                <p className="section-description">
-                  Información de tu cuenta para timbrado de facturas
-                </p>
+       
 
-                <div className="info-grid">
-                  <div className="info-item">
-                    <label>SW User ID</label>
-                    <p className="info-value font-mono">{swInfo.swUserId}</p>
-                  </div>
-                  <div className="info-item">
-                    <label>Email SW</label>
-                    <p className="info-value">{swInfo.email}</p>
-                  </div>
-                  <div className="info-item">
-                    <label>Token Activo</label>
-                    <p className="info-value">
-                      <span className={`status ${swInfo.useProductionToken ? 'warning' : 'info'}`}>
-                        {swInfo.useProductionToken ? 'Producción' : 'Pruebas'}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="info-item">
-                    <label>Cuenta Creada</label>
-                    <p className="info-value">
-                      {swInfo.createdAt ? new Date(swInfo.createdAt).toLocaleDateString() : 'N/A'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="sw-info-box">
-                  <h3>Para Obtener Tus Tokens:</h3>
-                  <ol>
-                    <li>Accede a <strong>portal.sw.com.mx</strong></li>
-                    <li>Inicia sesión con tu email: <code>{swInfo.email}</code></li>
-                    <li>Ingresa a la sección de "Tokens" o "API"</li>
-                    <li>Genera nuevos tokens si es necesario</li>
-                    <li>Guarda los tokens en un lugar seguro</li>
-                  </ol>
-                </div>
-
-                <div className="info-alert">
-                  <strong>⚠️ Nota:</strong> Los tokens no se almacenan localmente. Debes obtenerlos del portal de SW.com.mx y usarlos en tus aplicaciones cliente.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: CSD — Certificados de Sello Digital */}
+          {/* TAB: CSD — Subida interna del certificado */}
           {activeTab === 'csd' && (
             <div className="tab-content">
               <div className="card">
                 <h2>Certificados de Sello Digital (CSD)</h2>
                 <p className="section-description">
-                  Para timbrar facturas (CFDI 4.0) el SAT exige que cada emisor suba su
-                  Certificado de Sello Digital (archivos <code>.cer</code> + <code>.key</code> + contraseña)
-                  al PAC. Aquí no se suben — se suben en el portal de SW.com.mx.
+                  Sube aquí tu CSD del SAT (archivos <code>.cer</code> + <code>.key</code> y su contraseña).
+                  Se valida que sean un par vigente y se guarda cifrado en el servidor; al timbrar se usa
+                  automáticamente sin pasar por el portal del PAC. Solo puede haber un CSD activo:
+                  al subir otro se reemplaza.
                 </p>
 
-                <div className="sw-info-box" style={{ marginTop: '1.25rem' }}>
-                  <h3>Cómo agregar tus CSD</h3>
-                  <ol>
-                    <li>
-                      Abre <a href="https://portal.sw.com.mx" target="_blank" rel="noopener noreferrer">
-                        <strong>portal.sw.com.mx</strong>
-                      </a> en una pestaña nueva.
-                    </li>
-                    <li>
-                      Inicia sesión con las <strong>mismas credenciales</strong> que usaste
-                      al registrarte en npos (el email de tu cuenta y la contraseña SW).
-                    </li>
-                    <li>
-                      En el menú lateral, entra a <em>“Certificados / CSD”</em> (o
-                      “Emisión → Sellos digitales” según la versión del portal).
-                    </li>
-                    <li>
-                      Sube los tres archivos que el SAT te entregó:
-                      <ul style={{ marginTop: '0.4rem' }}>
-                        <li><code>certificado.cer</code> — el certificado público</li>
-                        <li><code>llave.key</code> — la llave privada</li>
-                        <li>La contraseña de la llave (la que el SAT te pidió al tramitarla)</li>
-                      </ul>
-                    </li>
-                    <li>
-                      Confirma con tu <strong>contraseña del portal SW</strong> para activar el sello.
-                    </li>
-                  </ol>
-                </div>
+                {csdCargando ? (
+                  <p className="muted">Consultando el CSD guardado…</p>
+                ) : csdEstado ? (
+                  <div className="sw-info-box" style={{ marginTop: '1.25rem' }}>
+                    <h3>
+                      CSD guardado{' '}
+                      <span className={`status ${csdEstado.vigente ? 'info' : 'warning'}`}>
+                        {csdEstado.vigente ? 'Vigente' : 'Vencido'}
+                      </span>
+                    </h3>
+                    <div className="info-grid">
+                      <div className="info-item">
+                        <label>RFC</label>
+                        <p className="info-value font-mono">{csdEstado.rfc}</p>
+                      </div>
+                      <div className="info-item">
+                        <label>No. de certificado</label>
+                        <p className="info-value font-mono">{csdEstado.noCertificado}</p>
+                      </div>
+                      <div className="info-item">
+                        <label>Titular</label>
+                        <p className="info-value">{csdEstado.subjectName}</p>
+                      </div>
+                      <div className="info-item">
+                        <label>Vigencia</label>
+                        <p className="info-value">
+                          {csdEstado.validFrom ? new Date(csdEstado.validFrom).toLocaleDateString() : 'N/A'}
+                          {' → '}
+                          {csdEstado.validTo ? new Date(csdEstado.validTo).toLocaleDateString() : 'N/A'}
+                        </p>
+                      </div>
+                      <div className="info-item">
+                        <label>Subido</label>
+                        <p className="info-value">
+                          {csdEstado.subidoEn ? new Date(csdEstado.subidoEn).toLocaleString() : 'N/A'}
+                        </p>
+                      </div>
+                    </div>
+                    {csdEstado.vigente && csdEstado.diasParaVencer <= 60 && (
+                      <div className="info-alert" style={{ marginTop: '0.75rem' }}>
+                        <strong>⚠️ Tu CSD vence en {csdEstado.diasParaVencer} días.</strong>{' '}
+                        Tramita uno nuevo en el SAT y súbelo aquí antes de esa fecha.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="info-alert" style={{ marginTop: '1rem' }}>
+                    No hay ningún CSD guardado todavía. Sube el tuyo con el formulario de abajo
+                    para poder timbrar CFDI 4.0.
+                  </div>
+                )}
 
-                <div className="info-alert" style={{ marginTop: '1rem' }}>
-                  <strong>ℹ️ Importante:</strong> los CSD NO se suben en este panel. Se suben
-                  directamente en el portal de SW porque el PAC los necesita firmados con su propio
-                  sistema. Una vez subidos, los CFDI que timbres desde aquí saldrán automáticamente
-                  con tu sello sin que tengas que hacer nada más.
-                </div>
+                <form onSubmit={handleSubirCsd} className="form-section">
+                  <h3 style={{ marginBottom: '1rem' }}>
+                    {csdEstado ? 'Reemplazar CSD' : 'Subir CSD'}
+                  </h3>
 
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1.25rem' }}>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="csd_cer">Certificado (.cer) *</label>
+                      <input
+                        type="file"
+                        id="csd_cer"
+                        accept=".cer"
+                        onChange={(e) => setCsdCerFile(e.target.files?.[0] || null)}
+                        required
+                      />
+                      <small>Máx. 50 KB. Es el certificado público del SAT.</small>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="csd_key">Llave privada (.key) *</label>
+                      <input
+                        type="file"
+                        id="csd_key"
+                        accept=".key"
+                        onChange={(e) => setCsdKeyFile(e.target.files?.[0] || null)}
+                        required
+                      />
+                      <small>Máx. 50 KB. Es la llave del sello digital.</small>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="csd_password">Contraseña de la llave *</label>
+                    <input
+                      type="password"
+                      id="csd_password"
+                      value={csdPassword}
+                      onChange={(e) => setCsdPassword(e.target.value)}
+                      autoComplete="new-password"
+                      required
+                    />
+                    <small>
+                      La que el SAT te pidió al tramitar el sello. Se guarda cifrada en el
+                      servidor y no vuelve a mostrarse.
+                    </small>
+                  </div>
+
                   <Button
+                    type="submit"
                     variant="primary"
-                    onClick={() => window.open('https://portal.sw.com.mx', '_blank', 'noopener,noreferrer')}
+                    disabled={csdSubiendo || !csdCerFile || !csdKeyFile || !csdPassword}
+                    loading={csdSubiendo}
                   >
-                    Abrir portal.sw.com.mx
+                    {csdSubiendo ? 'Validando y guardando…' : csdEstado ? 'Reemplazar CSD' : 'Subir CSD'}
                   </Button>
-                  {swInfo?.email && (
-                    <span className="muted" style={{ alignSelf: 'center' }}>
-                      Entra con: <code>{swInfo.email}</code>
-                    </span>
-                  )}
-                </div>
+                </form>
               </div>
             </div>
           )}
