@@ -165,11 +165,9 @@ export default function CashDrawer() {
     setLoading(true);
     try {
       const response = await cashDrawerService.saveCutoff(cutoffData);
-      setSavedCutoffId(response?.data?.id || response?._id);
+      setSavedCutoffId(response?.data?._id || response?.data?.id || response?._id);
       toast.success('Corte de caja guardado exitosamente');
       loadCutoffHistory();
-      setStep('form');
-      setCutoffData(null);
     } catch (err) {
       toast.error('Error al guardar el corte: ' + err.message);
     } finally {
@@ -191,6 +189,15 @@ export default function CashDrawer() {
     }));
   };
 
+  const getGlobalInvoicePeriod = (date) => {
+    const periodDate = date || new Date().toISOString().slice(0, 10);
+    return {
+      periodicidad: '01',
+      mes: periodDate.slice(5, 7),
+      año: periodDate.slice(0, 4)
+    };
+  };
+
   const handleGenerateInvoice = async () => {
     if (!cutoffData || !cutoffData.sales || cutoffData.sales.length === 0) {
       toast.warning('No hay ventas para facturar');
@@ -207,13 +214,15 @@ export default function CashDrawer() {
       const invoiceData = {
         notasPartidas: buildNotasPartidas(cutoffData.sales),
         formaPago: '01',
-        MetadoPago: 'PUE',
+        MetodoPago: 'PUE',
         UsoCFDI: 'G01',
+        ...getGlobalInvoicePeriod(cutoffData.endDate),
         cashDrawerId: savedCutoffId,
         userId: currentUser?._id || currentUser?.id
       };
 
       const response = await invoiceService.generateGlobalAndStamp(invoiceData);
+      console.log('Factura global generada:', response);
       toast.success('Factura global generada exitosamente');
       navigate('/invoices');
     } catch (err) {
@@ -236,33 +245,26 @@ export default function CashDrawer() {
   };
 
   const handleQuickInvoice = async (historyCutoff) => {
+    const notasPartidas = buildNotasPartidas(historyCutoff.sales || []);
+    if (notasPartidas.length === 0) {
+      toast.warning('Este corte no tiene el detalle de ventas necesario para facturarlo');
+      return;
+    }
+
     setLoading(true);
     try {
-      let notasPartidas = buildNotasPartidas(historyCutoff.sales || []);
-
-      // Fallback: if no sales data, create a single line item with the total
-      if (!notasPartidas || notasPartidas.length === 0) {
-        notasPartidas = [{
-          cantidad: 1,
-          pu: historyCutoff.totalAmount || 0,
-          Descripcion: `Corte de caja ${formatDate(historyCutoff.startDate)}`,
-          CodigoSat: '01010101',
-          ClaveUnidad: 'E48',
-          Unidad: 'Servicio'
-        }];
-      }
-
       const invoiceData = {
         notasPartidas,
         formaPago: '01',
         MetodoPago: 'PUE',
         UsoCFDI: 'G01',
+        ...getGlobalInvoicePeriod(historyCutoff.endDate || historyCutoff.startDate),
         cashDrawerId: historyCutoff._id,
         userId: currentUser?._id || currentUser?.id
       };
 
-      const response = await invoiceService.generateGlobal(invoiceData);
-      cl
+      const response = await invoiceService.generateGlobalAndStamp(invoiceData);
+
       toast.success('Factura global generada exitosamente');
       navigate('/invoices');
     } catch (err) {
@@ -602,31 +604,31 @@ export default function CashDrawer() {
           </button>
           <button
             onClick={handleSaveCutoff}
-            disabled={loading}
+            disabled={loading || Boolean(savedCutoffId)}
             style={{
-              backgroundColor: '#8b5cf6',
+              backgroundColor: savedCutoffId ? '#d1d5db' : '#8b5cf6',
               color: 'white',
               border: 'none',
               padding: '0.75rem 1.5rem',
               borderRadius: '4px',
-              cursor: loading ? 'not-allowed' : 'pointer',
+              cursor: loading || savedCutoffId ? 'not-allowed' : 'pointer',
               fontSize: '1rem',
               fontWeight: '500',
               transition: 'all 0.2s',
-              opacity: loading ? 0.7 : 1
+              opacity: loading || savedCutoffId ? 0.7 : 1
             }}
             onMouseOver={(e) => {
-              if (!loading) {
+              if (!loading && !savedCutoffId) {
                 e.target.style.backgroundColor = '#7c3aed';
                 e.target.style.transform = 'translateY(-1px)';
               }
             }}
             onMouseOut={(e) => {
-              e.target.style.backgroundColor = '#8b5cf6';
+              e.target.style.backgroundColor = savedCutoffId ? '#d1d5db' : '#8b5cf6';
               e.target.style.transform = 'translateY(0)';
             }}
           >
-            {loading ? '💾 Guardando...' : '💾 Guardar Corte'}
+            {loading ? '💾 Guardando...' : savedCutoffId ? '✅ Corte Guardado' : '💾 Guardar Corte'}
           </button>
           <button
             onClick={handlePrint}
