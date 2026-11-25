@@ -1,5 +1,9 @@
 services:
   frontend:
+       build:
+      context: .
+      dockerfile: Dockerfile
+      pull_policy: never
     image: nefeshapps-pos-frontend:latest
     container_name: nefeshapps-pos-frontend
     ports:
