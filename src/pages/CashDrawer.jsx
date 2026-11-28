@@ -95,6 +95,18 @@ export default function CashDrawer() {
 
   const saleKey = (sale) => String(sale._id || sale.id);
 
+  // Una venta que ya está en otro corte no puede volver a cortarse: se facturaría dos veces.
+  const corteDeLaVenta = (sale) => {
+    const id = String(sale._id || sale.id || '');
+    const folio = sale.folio === undefined || sale.folio === null ? null : String(sale.folio);
+    return cutoffHistory.find((corte) =>
+      (corte.sales || []).some((venta) =>
+        (id && String(venta.saleId || '') === id) ||
+        (folio !== null && venta.folio !== undefined && venta.folio !== null && String(venta.folio) === folio)
+      )
+    ) || null;
+  };
+
   const computeCutoffTotals = (sales) => {
     const totalAmount = sales.reduce((sum, sale) => sum + (sale.total || 0), 0);
 
@@ -153,7 +165,7 @@ export default function CashDrawer() {
       }
 
       setSalesList(filteredSales);
-      setSelectedIds(new Set(filteredSales.map(saleKey)));
+      setSelectedIds(new Set(filteredSales.filter((sale) => !corteDeLaVenta(sale)).map(saleKey)));
       setStep('select');
     } catch (err) {
       setError('Error al obtener las ventas: ' + err.message);
@@ -172,8 +184,9 @@ export default function CashDrawer() {
   };
 
   const toggleAllSales = () => {
+    const seleccionables = salesList.filter((sale) => !corteDeLaVenta(sale));
     setSelectedIds((prev) =>
-      prev.size === salesList.length ? new Set() : new Set(salesList.map(saleKey))
+      prev.size === seleccionables.length ? new Set() : new Set(seleccionables.map(saleKey))
     );
   };
 
@@ -285,6 +298,11 @@ export default function CashDrawer() {
   };
 
   const handleQuickInvoice = async (historyCutoff) => {
+    if (historyCutoff.invoiceUuid) {
+      toast.warning('Este corte ya fue facturado');
+      return;
+    }
+
     const notasPartidas = buildNotasPartidas(historyCutoff.sales || []);
     if (notasPartidas.length === 0) {
       toast.warning('Este corte no tiene el detalle de ventas necesario para facturarlo');
@@ -336,6 +354,8 @@ export default function CashDrawer() {
   if (step === 'select' && salesList.length > 0) {
     const selectedSales = salesList.filter((sale) => selectedIds.has(saleKey(sale)));
     const selection = computeCutoffTotals(selectedSales);
+    const ventasBloqueadas = salesList.filter((sale) => corteDeLaVenta(sale));
+    const seleccionables = salesList.length - ventasBloqueadas.length;
     return (
       <div style={{ padding: '2rem' }}>
         <div style={{ marginBottom: '1rem' }}>
@@ -360,6 +380,20 @@ export default function CashDrawer() {
             {formatDate(formData.startDate)} - {formatDate(formData.endDate)} · {salesList.length} ventas en el periodo
           </p>
 
+          {ventasBloqueadas.length > 0 && (
+            <div style={{
+              marginBottom: '1rem',
+              padding: '0.6rem 0.9rem',
+              backgroundColor: '#fef3c7',
+              border: '1px solid #fbbf24',
+              borderRadius: '6px',
+              fontSize: '0.85rem',
+              color: '#92400e'
+            }}>
+              {ventasBloqueadas.length} venta(s) ya están en otro corte y no se pueden volver a cortar.
+            </div>
+          )}
+
           {error && <div className="error-message">{error}</div>}
 
           <div style={{ overflowX: 'auto' }}>
@@ -369,8 +403,8 @@ export default function CashDrawer() {
                   <th style={{ padding: '0.75rem', textAlign: 'center', width: '3rem' }}>
                     <input
                       type="checkbox"
-                      checked={selectedIds.size === salesList.length}
-                      ref={(el) => { if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < salesList.length; }}
+                      checked={seleccionables > 0 && selectedIds.size === seleccionables}
+                      ref={(el) => { if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < seleccionables; }}
                       onChange={toggleAllSales}
                       title="Seleccionar todas"
                     />
@@ -386,18 +420,34 @@ export default function CashDrawer() {
                 {salesList.map((sale, idx) => {
                   const key = saleKey(sale);
                   const checked = selectedIds.has(key);
+                  const bloqueo = corteDeLaVenta(sale);
                   return (
                     <tr
                       key={key}
                       style={{
                         borderBottom: '1px solid var(--gray-200)',
-                        backgroundColor: checked ? 'var(--blue-50, #eff6ff)' : (idx % 2 === 0 ? 'white' : 'var(--gray-50)')
+                        backgroundColor: bloqueo
+                          ? 'var(--gray-100)'
+                          : checked ? 'var(--blue-50, #eff6ff)' : (idx % 2 === 0 ? 'white' : 'var(--gray-50)')
                       }}
                     >
                       <td style={{ padding: '0.75rem', textAlign: 'center' }}>
-                        <input type="checkbox" checked={checked} onChange={() => toggleSale(key)} />
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={Boolean(bloqueo)}
+                          onChange={() => toggleSale(key)}
+                          title={bloqueo ? 'Esta venta ya está en otro corte' : undefined}
+                        />
                       </td>
-                      <td style={{ padding: '0.75rem' }}>{sale.folio || key.slice(-6)}</td>
+                      <td style={{ padding: '0.75rem' }}>
+                        {sale.folio || key.slice(-6)}
+                        {bloqueo && (
+                          <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', color: 'var(--gray-500)' }}>
+                            en corte del {formatDate(bloqueo.startDate)}
+                          </span>
+                        )}
+                      </td>
                       <td style={{ padding: '0.75rem' }}>{formatDate(sale.saleDate)}</td>
                       <td style={{ padding: '0.75rem', textAlign: 'center' }}>{getPaymentMethodName(sale.formaPago)}</td>
                       <td style={{ padding: '0.75rem', textAlign: 'center' }}>
@@ -1084,29 +1134,30 @@ export default function CashDrawer() {
                           </button>
                           <button
                             onClick={() => handleQuickInvoice(cutoff)}
-                            disabled={loading}
+                            disabled={loading || Boolean(cutoff.invoiceUuid)}
+                            title={cutoff.invoiceUuid ? `Ya facturado: ${cutoff.invoiceUuid}` : 'Generar factura global de este corte'}
                             style={{
                               padding: '0.4rem 0.75rem',
-                              backgroundColor: '#f59e0b',
+                              backgroundColor: cutoff.invoiceUuid ? '#9ca3af' : '#f59e0b',
                               color: 'white',
                               border: 'none',
                               borderRadius: '4px',
                               fontSize: '0.75rem',
                               fontWeight: '600',
-                              cursor: loading ? 'not-allowed' : 'pointer',
-                              opacity: loading ? 0.7 : 1,
+                              cursor: loading || cutoff.invoiceUuid ? 'not-allowed' : 'pointer',
+                              opacity: loading || cutoff.invoiceUuid ? 0.7 : 1,
                               transition: 'all 0.2s'
                             }}
                             onMouseOver={(e) => {
-                              if (!loading) {
+                              if (!loading && !cutoff.invoiceUuid) {
                                 e.target.style.backgroundColor = '#d97706';
                               }
                             }}
                             onMouseOut={(e) => {
-                              e.target.style.backgroundColor = '#f59e0b';
+                              e.target.style.backgroundColor = cutoff.invoiceUuid ? '#9ca3af' : '#f59e0b';
                             }}
                           >
-                            📄 Factura
+                            {cutoff.invoiceUuid ? '✓ Facturado' : '📄 Factura'}
                           </button>
                           <button
                             onClick={() => setShowDeleteConfirm(cutoff._id)}
@@ -1252,19 +1303,20 @@ export default function CashDrawer() {
                     handleQuickInvoice(selectedCutoff);
                     setSelectedCutoff(null);
                   }}
-                  disabled={loading}
+                  disabled={loading || Boolean(selectedCutoff.invoiceUuid)}
+                  title={selectedCutoff.invoiceUuid ? `Ya facturado: ${selectedCutoff.invoiceUuid}` : undefined}
                   style={{
                     padding: '0.75rem 1.5rem',
-                    backgroundColor: '#f59e0b',
+                    backgroundColor: selectedCutoff.invoiceUuid ? '#9ca3af' : '#f59e0b',
                     color: 'white',
                     border: 'none',
                     borderRadius: '4px',
-                    cursor: loading ? 'not-allowed' : 'pointer',
+                    cursor: loading || selectedCutoff.invoiceUuid ? 'not-allowed' : 'pointer',
                     fontWeight: '600',
-                    opacity: loading ? 0.7 : 1
+                    opacity: loading || selectedCutoff.invoiceUuid ? 0.7 : 1
                   }}
                 >
-                  📄 Generar Factura
+                  {selectedCutoff.invoiceUuid ? '✓ Corte ya facturado' : '📄 Generar Factura'}
                 </button>
               </div>
             </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { salesService, invoiceService, userService } from '../services/api';
+import { salesService, invoiceService } from '../services/api';
 import { useToast } from '../components/ui/Toast.jsx';
 
 export default function SaleToInvoice() {
@@ -79,6 +79,9 @@ export default function SaleToInvoice() {
 
     try {
       setProgress('Construyendo factura desde la venta...');
+
+      // El backend completa CP, régimen y uso CFDI desde la ficha del cliente en el catálogo;
+      // el snapshot de la venta solo aplica cuando el receptor no está dado de alta.
       const invoicePayload = {
         notasPartidas: selectedSale.items.map(item => ({
           pu: item.valorUnitario,
@@ -93,12 +96,12 @@ export default function SaleToInvoice() {
         receptorRegimen: selectedSale.customer.regimenFiscalReceptor,
         DomicilioFiscalReceptor: selectedSale.customer.domicilioFiscalReceptor,
         UsoCFDI: selectedSale.customer.usoCFDI,
-        folio: selectedSale.folio || '',
+        folio: selectedSale.folio || '', // trazabilidad de la venta; el folio del CFDI lo asigna el backend al timbrar
         formaPago: selectedSale.formaPago,
         MetodoPago: selectedSale.metodoPago
       };
 
-      const invoiceData = await invoiceService.generateClient(invoicePayload);
+      const invoiceData = await invoiceService.generateClient({ ...invoicePayload, preview: true });
 
       console.log('📄 Invoice response from API:', JSON.stringify(invoiceData, null, 2));
       console.log('💾 Invoice data object:', invoiceData?.data);
@@ -167,6 +170,7 @@ export default function SaleToInvoice() {
       });
       setResult({
         sale: selectedSale,
+        payload: invoicePayload,
         invoice: invoiceData.data,
         pdfUrl: pdfUrl,
         pdfError: pdfUrl ? null : 'PDF generation failed - check console logs',
@@ -188,42 +192,27 @@ export default function SaleToInvoice() {
   };
 
   const handleConfirmStamping = async () => {
-    if (!result?.invoice) return;
+    if (!result?.payload) return;
 
     setLoading(true);
     setError(null);
     setStep('processing');
 
     try {
-      setProgress('Obteniendo configuración SW.com.mx...');
-
-      const emisorConfig = await userService.getEmisorConfig();
-      const swToken = emisorConfig.data?.emisorConfig?.sw_config?.tokenProd;
-      const swEmail = emisorConfig.data?.emisorConfig?.sw_config?.email ||
-                      emisorConfig.data?.emisorConfig?.emailFacturacion;
-
-      if (!swToken) {
-        throw new Error('No se encontró token SW.com.mx en la configuración. Verifica la configuración de emisor.');
-      }
-
       setProgress('Timbrando factura con SW.com.mx...');
 
-      const stampPayload = {
-        invoiceData: result.invoice,
-        token: swToken,
-        email: swEmail
-      };
-
-      const stampedResponse = await invoiceService.stampInvoice(stampPayload);
+      // clientAndStamp construye, firma con el CSD y timbra en una sola llamada: SW exige el XML
+      // ya firmado, así que el JSON de la vista previa no se puede timbrar por separado.
+      const stampedResponse = await invoiceService.generateClientAndStamp(result.payload);
+      const stamped = stampedResponse.data;
 
       setProgress('Generando PDF del CFDI timbrado...');
 
-      const cfdiXml = stampedResponse.data?.data?.cfdi;
       let stampedPdfResponse = null;
 
-      if (cfdiXml) {
+      if (stamped?.xmlContent) {
         try {
-          stampedPdfResponse = await invoiceService.generatePDF(cfdiXml);
+          stampedPdfResponse = await invoiceService.generatePDF(stamped.xmlContent);
         } catch (pdfErr) {
           console.warn('PDF generation failed, but invoice was stamped:', pdfErr.message);
         }
@@ -232,9 +221,10 @@ export default function SaleToInvoice() {
       setProgress('');
       setResult(prev => ({
         ...prev,
-        stamped: stampedResponse.data,
-        uuid: stampedResponse.data?.data?.uuid || stampedResponse.data?.uuid,
-        cfdi: stampedResponse.data?.data?.cfdi,
+        invoice: stamped,
+        stamped,
+        uuid: stamped?.uuid,
+        cfdi: stamped?.xmlContent,
         pdf: stampedPdfResponse?.data || prev.pdf,
       }));
 
@@ -271,7 +261,7 @@ export default function SaleToInvoice() {
           color: 'white',
           borderBottom: '2px solid #334155'
         }}>
-          <h3 style={{ margin: 0, fontSize: '1rem' }}>Vista Previa - Folio {result.invoice?.Folio || ''}</h3>
+          <h3 style={{ margin: 0, fontSize: '1rem' }}>Vista Previa — el folio se asigna al timbrar</h3>
           <button
             onClick={() => setShowInvoicePrint(false)}
             style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.5rem 1.25rem', borderRadius: '4px', cursor: 'pointer', fontWeight: '600' }}
@@ -532,6 +522,7 @@ export default function SaleToInvoice() {
               <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>Resumen de Factura</h3>
               <p><strong>Cliente:</strong> {result.invoice?.Receptor?.Nombre}</p>
               <p><strong>RFC:</strong> {result.invoice?.Receptor?.Rfc}</p>
+              <p><strong>Código Postal:</strong> {result.invoice?.Receptor?.DomicilioFiscalReceptor}</p>
               <p><strong>Total:</strong> ${parseFloat(result.invoice?.Total || 0).toFixed(2)}</p>
               <p><strong>Conceptos:</strong> {result.invoice?.Conceptos?.length || 0}</p>
               <p><strong>Forma de Pago:</strong> {result.invoice?.FormaPago}</p>
@@ -789,6 +780,7 @@ export default function SaleToInvoice() {
               color: 'white'
             }}>
               <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>Datos del CFDI Timbrado</h3>
+              <p><strong>Folio:</strong> {result.invoice?.Folio}</p>
               <p><strong>UUID:</strong> {result.uuid}</p>
               <p><strong>Estado:</strong> Timbrado</p>
               <p><strong>Total:</strong> ${result.invoice?.Total?.toFixed(2)}</p>

@@ -43,7 +43,11 @@ export async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(data?.message || `Request failed with status ${response.status}`);
+    const base = data?.message || `Request failed with status ${response.status}`;
+    // El backend reparte el motivo real entre details/error/swDetails según la ruta; sin esto
+    // solo llega el genérico ("Error stamping invoice") y el detalle del PAC se pierde.
+    const detail = data?.details || data?.error || data?.swDetails?.message || data?.swDetails?.messageDetail;
+    throw new Error(typeof detail === 'string' && detail !== base ? `${base}: ${detail}` : base);
   }
   return data;
 }
@@ -115,14 +119,14 @@ export const invoiceService = {
       body: JSON.stringify(data),
     });
   },
-  generateIsrRetention: async (data) => {
-    return request('/api/invoices/retencion-isr', {
+  generateClientAndStamp: async (data) => {
+    return request('/api/invoices/clientAndStamp', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   },
-  stampInvoice: async (data) => {
-    return request('/api/invoices/timbra', {
+  generateIsrRetention: async (data) => {
+    return request('/api/invoices/retencion-isr', {
       method: 'POST',
       body: JSON.stringify(data),
     });

@@ -300,9 +300,8 @@ export const notesService = {
   /**
    * Timbra un CFDI PPD (Pago en Parcialidades o Diferido) vinculado a la nota
    * usando los endpoints existentes:
-   *   1) POST /api/invoices/client  → construye el JSON del CFDI
-   *   2) POST /api/invoices/timbra  → lo timbra contra SW.com.mx
-   *   3) PUT  /api/notas-por-cobrar/:id → guarda el UUID en la nota
+   *   1) POST /api/invoices/clientAndStamp → construye, firma y timbra el CFDI contra SW.com.mx
+   *   2) PUT  /api/notas-por-cobrar/:id → guarda el UUID en la nota
    *
    * Devuelve { note, invoice } con la nota ya actualizada y los datos del
    * CFDI timbrado (uuid, fechaTimbrado, etc.).
@@ -362,7 +361,7 @@ export const notesService = {
     const puSinIva = Number(note.amount) / 1.16;
     const iva = Number(note.amount) - puSinIva;
     const buildBody = {
-      folio: note.folio,                     // el folio NPC-XXXXXX como folio del CFDI
+      folio: note.folio,                     // trazabilidad: el folio del CFDI lo asigna la secuencia al timbrar
       receptorRfc: receptor.rfc,
       receptorNombre: receptor.nombre,
       receptorRegimen: receptor.regimenFiscal,
@@ -381,11 +380,9 @@ export const notesService = {
         },
       ],
     };
-    const buildRes = await invoiceService.generateClient(buildBody);
-    const invoiceJson = buildRes?.data || buildRes;
-
-    // 4) Timbrar
-    const stampRes = await invoiceService.stampInvoice({ invoiceData: invoiceJson });
+    // 4) Timbrar. clientAndStamp construye, firma con el CSD y timbra en una sola llamada:
+    //    SW exige el XML ya firmado, así que el JSON de /client no se puede timbrar aparte.
+    const stampRes = await invoiceService.generateClientAndStamp(buildBody);
     const stampData = stampRes?.data?.data || stampRes?.data || stampRes;
     const uuid = stampData?.uuid || stampData?.data?.uuid;
     if (!uuid) {

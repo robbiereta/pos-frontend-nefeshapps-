@@ -72,6 +72,9 @@ const Pos = () => {
       setCustomer({
         rfc: 'XAXX010101000',
         nombre: 'PUBLICO EN GENERAL',
+        domicilioFiscalReceptor: emisor?.codigoPostal || '',
+        regimenFiscalReceptor: '616',
+        usoCFDI: 'S01',
       });
     } else {
       const selectedClient = clients.find(c => c._id === clientId);
@@ -80,8 +83,8 @@ const Pos = () => {
           rfc: selectedClient.rfc,
           nombre: selectedClient.nombre,
           usoCFDI: selectedClient.usoCFDI || 'G03',
-          domicilioFiscalReceptor: selectedClient.domicilioFiscalReceptor || '87000',
-          regimenFiscalReceptor: selectedClient.regimenFiscalReceptor || '616',
+          domicilioFiscalReceptor: selectedClient.codigoPostal,
+          regimenFiscalReceptor: selectedClient.regimenFiscal || '616',
           email: selectedClient.email || ''
         });
       }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { salesService, invoiceService, userService } from '../services/api';
+import { salesService, invoiceService } from '../services/api';
 
 export default function ClientInvoiceWorkflow() {
   const [step, setStep] = useState('form'); // form, processing, confirm, success, error
@@ -185,7 +185,7 @@ export default function ClientInvoiceWorkflow() {
         MetodoPago: sale.metodoPago
       };
 
-      const invoiceData = await invoiceService.generateClient(invoicePayload);
+      const invoiceData = await invoiceService.generateClient({ ...invoicePayload, preview: true });
 
       if (!invoiceData.data) {
         throw new Error('La factura no se generó correctamente');
@@ -204,6 +204,7 @@ export default function ClientInvoiceWorkflow() {
       setProgress('');
       setResult({
         sale,
+        payload: invoicePayload,
         invoice: invoiceData.data,
         pdf: pdfResponse?.data,
         stamped: null,
@@ -222,45 +223,27 @@ export default function ClientInvoiceWorkflow() {
   };
 
   const handleConfirmStamping = async () => {
-    if (!result?.invoice) return;
+    if (!result?.payload) return;
 
     setLoading(true);
     setError(null);
     setStep('processing');
 
     try {
-      setProgress('Obteniendo configuración SW.com.mx...');
-
-      // Step 1: Get emisor config for SW token
-      const emisorConfig = await userService.getEmisorConfig();
-      const swToken = emisorConfig.data?.emisorConfig?.sw_config?.tokenProd;
-      const swEmail = emisorConfig.data?.emisorConfig?.sw_config?.email ||
-                      emisorConfig.data?.emisorConfig?.emailFacturacion;
-
-      if (!swToken) {
-        throw new Error('No se encontró token SW.com.mx en la configuración. Verifica la configuración de emisor.');
-      }
-
       setProgress('Timbrando factura con SW.com.mx...');
 
-      // Step 2: Stamp invoice
-      const stampPayload = {
-        invoiceData: result.invoice,
-        token: swToken,
-        email: swEmail
-      };
-
-      const stampedResponse = await invoiceService.stampInvoice(stampPayload);
+      // clientAndStamp construye, firma con el CSD y timbra en una sola llamada: SW exige el XML
+      // ya firmado, así que el JSON de la vista previa no se puede timbrar por separado.
+      const stampedResponse = await invoiceService.generateClientAndStamp(result.payload);
+      const stamped = stampedResponse.data;
 
       setProgress('Generando PDF del CFDI timbrado...');
 
-      // Step 3: Generate PDF of stamped invoice
-      const cfdiXml = stampedResponse.data?.data?.cfdi;
       let stampedPdfResponse = null;
 
-      if (cfdiXml) {
+      if (stamped?.xmlContent) {
         try {
-          stampedPdfResponse = await invoiceService.generatePDF(cfdiXml);
+          stampedPdfResponse = await invoiceService.generatePDF(stamped.xmlContent);
         } catch (pdfErr) {
           // Silently fail PDF generation
         }
@@ -269,9 +252,10 @@ export default function ClientInvoiceWorkflow() {
       setProgress('');
       setResult(prev => ({
         ...prev,
-        stamped: stampedResponse.data,
-        uuid: stampedResponse.data?.data?.uuid || stampedResponse.data?.uuid,
-        cfdi: stampedResponse.data?.data?.cfdi,
+        invoice: stamped,
+        stamped,
+        uuid: stamped?.uuid,
+        cfdi: stamped?.xmlContent,
         pdf: stampedPdfResponse?.data || prev.pdf,
       }));
 
