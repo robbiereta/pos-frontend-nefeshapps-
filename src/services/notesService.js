@@ -403,81 +403,37 @@ export const notesService = {
   },
 
   /**
-   * Antigüedad de saldos. Usa /summary del backend y, si hace falta detalle por
-   * bucket, lo calcula client-side con computeAgingClient sobre la lista.
+   * Antigüedad de saldos. Los buckets los calcula el backend en /antiguedad;
+   * antes se hacían en el cliente pidiendo hasta 500 notas, así que el reporte
+   * quedaba incompleto en cuanto había más de 500.
    */
   getAging: async (type = 'receivable') => {
-    try {
-      const res = await http('GET', `${baseFor(type)}/summary`);
-      const data = res.data || {};
-      let notes = [];
-      try {
-        const list = await notesService.getNotes({ type, limit: 500 });
-        notes = list.data || [];
-      } catch (_) {
-        notes = [];
-      }
-      const computed = computeAgingClient(notes);
-      if (data.totales) {
-        computed.total = Number(data.totales.saldo || computed.total);
-      }
-      return computed;
-    } catch (err) {
-      // Fallback: cliente-side puro
-      const list = await notesService.getNotes({ type, limit: 500 });
-      return computeAgingClient(list.data || []);
-    }
+    const res = await http('GET', `${baseFor(type)}/antiguedad`);
+    const data = res?.data || {};
+    return {
+      total: Number(data.total || 0),
+      buckets: Array.isArray(data.buckets) ? data.buckets : [],
+    };
+  },
+
+  /**
+   * Totales para las tarjetas de resumen. Vienen agregados del backend porque la
+   * lista está paginada: sumar las notas de la página actual daría totales falsos.
+   * `soloVigentes=false` para que entren también las pagadas y el "Cobrado" tenga
+   * sentido, igual que cuando se sumaba la lista completa.
+   */
+  getSummary: async (type = 'receivable') => {
+    const res = await http('GET', `${baseFor(type)}/summary?soloVigentes=false`);
+    const data = res?.data || {};
+    const totales = data.totales || {};
+    return {
+      count: Number(totales.count || 0),
+      totalAmount: Number(totales.montoTotal || 0),
+      totalPaid: Number(totales.montoAbonado || 0),
+      totalBalance: Number(totales.saldo || 0),
+      overdue: Number(data.vencidas?.count || 0),
+    };
   },
 };
-
-// ──────────────────────────────────────────────────────────
-// Cálculo de antigüedad client-side
-// ──────────────────────────────────────────────────────────
-
-const BUCKETS = [
-  { key: 'vigente', label: 'Vigente',  min: -Infinity, max: 0 },
-  { key: '1-30',    label: '1-30 días',   min: 1,   max: 30 },
-  { key: '31-60',   label: '31-60 días',  min: 31,  max: 60 },
-  { key: '61-90',   label: '61-90 días',  min: 61,  max: 90 },
-  { key: '90+',     label: '90+ días',    min: 91,  max: Infinity },
-];
-
-function daysOverdue(dueDate) {
-  if (!dueDate) return 0;
-  const due = new Date(dueDate);
-  if (isNaN(due.getTime())) return 0;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  due.setHours(0, 0, 0, 0);
-  return Math.floor((today - due) / (1000 * 60 * 60 * 24));
-}
-
-export function computeAgingClient(notes) {
-  const result = {
-    total: 0,
-    buckets: BUCKETS.map(b => ({ ...b, amount: 0, count: 0 })),
-    notes: [],
-  };
-
-  for (const note of notes) {
-    const balance = Number(note.balance ?? (note.amount - (note.paidAmount || 0))) || 0;
-    if (balance <= 0) continue;
-    if (note.status === 'paid' || note.status === 'cancelled') continue;
-
-    const days = daysOverdue(note.dueDate);
-    const bucket = BUCKETS.find(b => days >= b.min && days <= b.max);
-    if (!bucket) continue;
-
-    const b = result.buckets.find(x => x.key === bucket.key);
-    if (b) {
-      b.amount += balance;
-      b.count += 1;
-    }
-    result.total += balance;
-    result.notes.push({ ...note, daysOverdue: days, bucket: bucket.key });
-  }
-
-  return result;
-}
 
 export { API_URL, STATUS_FROM_API, STATUS_TO_API, METHOD_TO_SAT, SAT_TO_METHOD };

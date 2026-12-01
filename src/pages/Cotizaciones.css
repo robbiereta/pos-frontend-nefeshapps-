@@ -114,26 +114,6 @@
 .cotizaciones-page .badge-warning   { background: #fef3c7; color: #92400e; }
 .cotizaciones-page .badge-primary   { background: #e0e7ff; color: #3730a3; }
 
-.cotizaciones-page .pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-top: 16px;
-  color: #475569;
-  font-size: 14px;
-}
-.cotizaciones-page .pagination button {
-  background: #fff;
-  border: 1px solid #d0d4da;
-  padding: 6px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  font: inherit;
-}
-.cotizaciones-page .pagination button:hover:not(:disabled) { background: #f1f5f9; }
-.cotizaciones-page .pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
-
 .cotizaciones-page .loading,
 .cotizaciones-page .empty-state {
   background: #fff;

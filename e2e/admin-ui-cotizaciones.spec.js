@@ -17,20 +17,38 @@ test('cotizaciones page uses the pwa admin identity (hero + Button + invoice-tab
     );
   });
 
-  await page.route('**/api/cotizaciones**', (route) =>
-    route.fulfill({
+  // Contrato real de cotizacionController.listCotizaciones: la lista y la
+  // paginación vienen ANIDADAS en `data`. El stub anterior las ponía en la raíz,
+  // así que la página leía undefined y el test pasaba tolerando el estado vacío.
+  // El stub honra page/limit para que la paginación se ejercite de verdad.
+  const COTIZACIONES = [
+    { _id: 'c1', folio: 'COT-2026-0001', estado: 'borrador', clienteSnapshot: { nombre: 'Acme SA', rfc: 'ACM010101AAA' }, items: [{}, {}], total: 15000, vigencia: '2026-09-30T00:00:00Z' },
+    { _id: 'c2', folio: 'COT-2026-0002', estado: 'enviada', clienteSnapshot: { nombre: 'Comercial Norte', rfc: 'CNT990303BBB' }, items: [{}], total: 4250, vigencia: '2026-09-15T00:00:00Z' },
+    { _id: 'c3', folio: 'COT-2026-0003', estado: 'aceptada', clienteSnapshot: { nombre: 'Distribuidora Sur', rfc: 'DSU880505CCC' }, items: [{}, {}, {}], total: 28750, vigencia: '2026-10-01T00:00:00Z' },
+  ];
+
+  await page.route('**/api/cotizaciones**', (route) => {
+    const url = new URL(route.request().url());
+    const page = Number(url.searchParams.get('page') || 1);
+    const limit = Number(url.searchParams.get('limit') || 20);
+    const start = (page - 1) * limit;
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        cotizaciones: [
-          { _id: 'c1', folio: 'COT-2026-0001', estado: 'borrador', clienteSnapshot: { nombre: 'Acme SA', rfc: 'ACM010101AAA' }, items: [{}, {}], total: 15000, vigencia: '2026-09-30T00:00:00Z' },
-          { _id: 'c2', folio: 'COT-2026-0002', estado: 'enviada', clienteSnapshot: { nombre: 'Comercial Norte', rfc: 'CNT990303BBB' }, items: [{}], total: 4250, vigencia: '2026-09-15T00:00:00Z' },
-          { _id: 'c3', folio: 'COT-2026-0003', estado: 'aceptada', clienteSnapshot: { nombre: 'Distribuidora Sur', rfc: 'DSU880505CCC' }, items: [{}, {}, {}], total: 28750, vigencia: '2026-10-01T00:00:00Z' },
-        ],
-        pagination: { total: 3, pages: 1, page: 1, limit: 20 },
+        success: true,
+        data: {
+          cotizaciones: COTIZACIONES.slice(start, start + limit),
+          pagination: {
+            total: COTIZACIONES.length,
+            pages: Math.max(1, Math.ceil(COTIZACIONES.length / limit)),
+            page,
+            limit,
+          },
+        },
       }),
-    }),
-  );
+    });
+  });
   await page.route('**/api/auth/**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { user: { email: 'demo@nefesh.local' } } }) }),
   );
@@ -75,9 +93,9 @@ test('cotizaciones page uses the pwa admin identity (hero + Button + invoice-tab
     expect(true).toBe(true);
   }
 
-  // Pagination now uses the modern Button — but only renders when there
-  // are items. Skip the assertion if the list is empty.
-  const paginationBtns = await page.locator('.pagination .btn-modern').count();
+  // La paginación compartida usa .ui-pagination y el Button moderno. Solo se
+  // renderiza cuando hay más de una página, de ahí el condicional.
+  const paginationBtns = await page.locator('.ui-pagination .btn-modern').count();
   if (paginationBtns > 0) {
     expect(paginationBtns).toBeGreaterThanOrEqual(2);
   }

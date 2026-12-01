@@ -48,7 +48,7 @@ test.describe('Categories — owner view', () => {
       if (route.request().method() === 'GET') {
         return route.fulfill({
           status: 200, contentType: 'application/json',
-          body: JSON.stringify({ success: true, data: list }),
+          body: JSON.stringify({ success: true, data: list, pagination: { total: list.length, page: 1, limit: 20, pages: 1 } }),
         });
       }
       if (route.request().method() === 'POST') {
@@ -95,7 +95,7 @@ test.describe('Categories — owner view', () => {
           status: 200, contentType: 'application/json',
           body: JSON.stringify({ success: true, data: [
             { _id: 'c1', nombre: 'Bebidas', claveProdServ: '01010101', claveUnidad: 'E48', unidad: 'Pieza', objetoImp: '02', tasaIVA: 0.16, activo: true },
-          ] }),
+          ], pagination: { total: 1, page: 1, limit: 20, pages: 1 } }),
         });
       }
       if (route.request().method() === 'POST') {
@@ -157,7 +157,7 @@ test.describe('Categories — non-owner (cajero) view', () => {
     await context.route(/\/api\/categories/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [
         { _id: 'c1', nombre: 'Bebidas', claveProdServ: '01010101', claveUnidad: 'E48', unidad: 'Pieza', objetoImp: '02', tasaIVA: 0.16, activo: true },
-      ] }) })
+      ], pagination: { total: 1, page: 1, limit: 20, pages: 1 } }) })
     );
     await page.goto('http://localhost:3003/categories', { waitUntil: 'domcontentloaded' });
     // The guard redirects to /. The Categories page should not

@@ -49,25 +49,28 @@ const PROTECTED_ROUTES = [
 // Pages render their empty state; the goal of this walkthrough is
 // to confirm each page LOADS, not to test every interaction.
 const stubEverything = async (ctx) => {
+  // Lista vacía + pagination: todas las páginas leen la metadata con
+  // readPagination(), que necesita el bloque para no inventarse pages:1.
+  const emptyPage = { data: [], pagination: { total: 0, page: 1, limit: 20, pages: 1 } };
   await ctx.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     // /api/categories is a GET that returns { data: [...] } (array, not object)
     if (url.pathname === '/api/categories') {
       return route.fulfill({
         status: 200, contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
+        body: JSON.stringify(emptyPage),
       });
     }
     if (url.pathname === '/api/auth/team') {
       return route.fulfill({
         status: 200, contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
+        body: JSON.stringify(emptyPage),
       });
     }
     // Default shape
     return route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ data: [] }),
+      body: JSON.stringify(emptyPage),
     });
   });
 };

@@ -37,14 +37,27 @@ const setupAuth = async (ctx, user = OWNER) => {
 
 const stubTeamList = async (ctx) => {
   await ctx.route(/\/api\/auth\/team/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) })
+    route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ data: [], pagination: { total: 0, page: 1, limit: 20, pages: 1 } }),
+    })
   );
 };
 
+// Cada endpoint tiene su propia forma de respuesta (products y sales anidan la
+// lista dentro de data; clients y categories la ponen en data directamente). Un
+// catch-all con un solo body hacía que todas las páginas degradaran a lista vacía.
 const stubMisc = async (ctx) => {
-  await ctx.route(/\/api\/(products|clients|sales|categories)/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { products: [], clients: [] } }) })
-  );
+  await ctx.route(/\/api\/(products|clients|sales|categories)/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const pagination = { total: 0, page: 1, limit: 20, pages: 1 };
+    const body = path.startsWith('/api/products')
+      ? { data: { products: [], pagination } }
+      : path.startsWith('/api/sales')
+        ? { data: { sales: [], pagination } }
+        : { data: [], pagination };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
 };
 
 // ─────────────────────────────────────────────────────────────────
@@ -245,9 +258,29 @@ test.describe('ClientsPage', () => {
     await stubMisc(context);
     await context.route('**/api/clients**', (route) => {
       if (route.request().method() === 'GET') {
+        // La búsqueda ahora es server-side: el stub tiene que filtrar de verdad
+        // (como el backend con ?searchQuery sobre nombre/rfc/email) o el test
+        // pasaría por la razón equivocada.
+        const url = new URL(route.request().url());
+        const q = (url.searchParams.get('searchQuery') || '').toLowerCase();
+        const page = Number(url.searchParams.get('page') || 1);
+        const limit = Number(url.searchParams.get('limit') || 50);
+        const filtered = q
+          ? seedClients.filter(c => [c.nombre, c.rfc, c.email]
+              .some(v => String(v || '').toLowerCase().includes(q)))
+          : seedClients;
+        const start = (page - 1) * limit;
         return route.fulfill({
           status: 200, contentType: 'application/json',
-          body: JSON.stringify({ data: seedClients }),
+          body: JSON.stringify({
+            data: filtered.slice(start, start + limit),
+            pagination: {
+              total: filtered.length,
+              page,
+              limit,
+              pages: Math.max(1, Math.ceil(filtered.length / limit)),
+            },
+          }),
         });
       }
       return route.continue();
@@ -418,7 +451,8 @@ test.describe('CashDrawer', () => {
     await context.route('**/api/sales**', (route) =>
       route.fulfill({
         status: 200, contentType: 'application/json',
-        body: JSON.stringify({ data: [], pagination: { total: 0 } }),
+        // salesController anida la lista en data.sales, no en data.
+        body: JSON.stringify({ data: { sales: [], pagination: { total: 0, page: 1, limit: 1000, pages: 1 } } }),
       }),
     );
 

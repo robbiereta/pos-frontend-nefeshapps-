@@ -9,8 +9,11 @@
 // modern Button, invoice-table, status-pill.
 import { useEffect, useState } from 'react';
 import Button from '../components/ui/Button';
+import Pagination from '../components/ui/Pagination.jsx';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { categoryService } from '../services/categoryService';
+
+const LIMIT = 20;
 
 const OBJETO_IMP_OPTIONS = [
   { value: '01', label: '01 — No objeto de impuesto' },
@@ -37,6 +40,8 @@ const statusPill = (cat) => {
 export default function Categories() {
   const { isAdmin } = useCurrentUser();
   const [categories, setCategories] = useState([]);
+  const [page, setPage] = useState(1);
+  const [paginationMeta, setPaginationMeta] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -49,8 +54,13 @@ export default function Categories() {
     setLoading(true);
     setError(null);
     try {
-      const list = await categoryService.list({ includeInactive: isAdmin });
-      setCategories(Array.isArray(list) ? list : []);
+      const { items, pagination } = await categoryService.list({
+        includeInactive: isAdmin,
+        page,
+        limit: LIMIT,
+      });
+      setCategories(items);
+      setPaginationMeta(pagination);
     } catch (e) {
       setError(e.message || 'No se pudo cargar las categorías.');
       setCategories([]);
@@ -59,7 +69,7 @@ export default function Categories() {
     }
   };
 
-  useEffect(() => { fetchAll(); }, [isAdmin]);
+  useEffect(() => { fetchAll(); }, [isAdmin, page]);
 
   const onCreate = async (e) => {
     e.preventDefault();
@@ -239,12 +249,13 @@ export default function Categories() {
       )}
 
       <section style={{ marginTop: '0.5rem' }}>
-        <h2 style={{ fontSize: '1.05rem', margin: '0 0 0.5rem' }}>Mis categorías ({categories.length})</h2>
+        <h2 style={{ fontSize: '1.05rem', margin: '0 0 0.5rem' }}>Mis categorías ({paginationMeta.total})</h2>
         {loading ? (
           <p className="muted">Cargando…</p>
         ) : categories.length === 0 ? (
           <p className="muted">Aún no hay categorías en este tenant.</p>
         ) : (
+          <>
           <table className="invoice-table data-table">
             <thead>
               <tr>
@@ -281,6 +292,15 @@ export default function Categories() {
               ))}
             </tbody>
           </table>
+          <Pagination
+            page={paginationMeta.page}
+            pages={paginationMeta.pages}
+            total={paginationMeta.total}
+            limit={paginationMeta.limit}
+            label="categorías"
+            onChange={setPage}
+          />
+          </>
         )}
       </section>
     </div>

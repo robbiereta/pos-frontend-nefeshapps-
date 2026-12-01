@@ -1,7 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { salesService, cashDrawerService, invoiceService, authService } from '../services/api';
+import { readList, readPagination } from '../services/pagination.js';
 import { useToast } from '../components/ui/Toast.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
+
+const HISTORY_LIMIT = 20;
 
 const PAYMENT_METHODS = {
   '01': 'Efectivo',
@@ -63,6 +67,8 @@ export default function CashDrawer() {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [cutoffHistory, setCutoffHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPagination, setHistoryPagination] = useState({ page: 1, limit: HISTORY_LIMIT, total: 0, pages: 1 });
   const [savedCutoffId, setSavedCutoffId] = useState(null);
   const [selectedCutoff, setSelectedCutoff] = useState(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(null);
@@ -71,14 +77,18 @@ export default function CashDrawer() {
   useEffect(() => {
     const user = authService.getCurrentUser();
     setCurrentUser(user);
-    loadCutoffHistory();
   }, []);
+
+  useEffect(() => {
+    loadCutoffHistory();
+  }, [historyPage]);
 
   const loadCutoffHistory = async () => {
     setHistoryLoading(true);
     try {
-      const response = await cashDrawerService.getCutoffs({ limit: 100, page: 1 });
-      setCutoffHistory(Array.isArray(response?.data) ? response.data : []);
+      const response = await cashDrawerService.getCutoffs({ limit: HISTORY_LIMIT, page: historyPage });
+      setCutoffHistory(readList(response));
+      setHistoryPagination(readPagination(response));
     } catch (err) {
       // Silent error
     } finally {
@@ -145,8 +155,11 @@ export default function CashDrawer() {
     setError(null);
 
     try {
+      // Lista de SELECCIÓN múltiple para armar el corte, no una lista navegable:
+      // el usuario marca y desmarca ventas y el corte suma las seleccionadas, así
+      // que necesita el periodo completo a la vez. Por eso no se pagina.
       const response = await salesService.getAllSales({ limit: 1000, page: 1 });
-      const salesArray = Array.isArray(response) ? response : [];
+      const salesArray = readList(response, 'sales');
 
       // Filter sales by date range
       const startDate = new Date(formData.startDate + 'T00:00:00');
@@ -1060,6 +1073,7 @@ export default function CashDrawer() {
           ) : cutoffHistory.length === 0 ? (
             <p style={{ color: 'var(--gray-500)', textAlign: 'center', padding: '2rem' }}>No hay cortes guardados aún</p>
           ) : (
+            <>
             <div style={{ overflowX: 'auto' }}>
               <table style={{
                 width: '100%',
@@ -1192,6 +1206,15 @@ export default function CashDrawer() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={historyPagination.page}
+              pages={historyPagination.pages}
+              total={historyPagination.total}
+              limit={historyPagination.limit}
+              label="cortes"
+              onChange={setHistoryPage}
+            />
+            </>
           )}
         </div>
 

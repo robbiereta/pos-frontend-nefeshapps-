@@ -1,11 +1,14 @@
-import { useState, useEffect, useMemo } from 'react';
-import { notesService, computeAgingClient } from '../services/notesService';
+import { useState, useEffect } from 'react';
+import { notesService } from '../services/notesService';
+import { readPagination } from '../services/pagination.js';
 import { useToast } from './ui/Toast.jsx';
 import Button from './ui/Button.jsx';
+import Pagination from './ui/Pagination.jsx';
 import NoteModal from './NoteModal.jsx';
 import PaymentModal from './PaymentModal.jsx';
 import NoteDetailModal from './NoteDetailModal.jsx';
 import AgingReport from './AgingReport.jsx';
+import useDebouncedValue from '../hooks/useDebouncedValue.js';
 
 const formatDate = (s) => {
   if (!s) return 'N/A';
@@ -32,6 +35,9 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelada' },
 ];
 
+const LIMIT = 20;
+const EMPTY_SUMMARY = { count: 0, totalAmount: 0, totalPaid: 0, totalBalance: 0, overdue: 0 };
+
 /**
  * Lista de notas (compartida para CxC y CxP).
  *
@@ -43,13 +49,15 @@ export default function NotesList({ type, title }) {
   const toast = useToast();
   const [notes, setNotes] = useState([]);
   const [aging, setAging] = useState(null);
+  const [summary, setSummary] = useState(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
+  const debouncedSearch = useDebouncedValue(searchQuery);
 
   // Modales
   const [showForm, setShowForm] = useState(false);
@@ -59,28 +67,35 @@ export default function NotesList({ type, title }) {
 
   const isReceivable = type === 'receivable';
 
-  // Un solo useEffect para que la lista no se cargue dos veces en el
-  // mount (antes había dos useEffect, uno por [type] y otro por
-  // [statusFilter]; al montar type=inicial y statusFilter='' disparaban
-  // los dos con la misma query).
+  // Un solo useEffect para la lista, para que no se cargue dos veces en el mount.
+  // El buscador va con debounce porque ahora viaja al servidor en vez de filtrar
+  // el arreglo local.
   useEffect(() => {
     loadNotes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type, statusFilter]);
+  }, [type, statusFilter, page, debouncedSearch]);
+
+  // Resumen y antigüedad son totales del tenant, no de la página visible: se
+  // piden aparte y no se recargan al cambiar de página.
+  useEffect(() => {
+    loadTotals();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type]);
 
   const loadNotes = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [notesRes, agingRes] = await Promise.all([
-        notesService.getNotes({ type, status: statusFilter || undefined }),
-        notesService.getAging(type).catch(() => null),
-      ]);
-      const listRaw = notesRes.data;
-      const list = Array.isArray(listRaw) ? listRaw : [];
-      setNotes(list);
-      // Si el backend no devolvió aging estructurado, calculamos
-      setAging(agingRes?.buckets ? agingRes : computeAgingClient(list));
+      const term = debouncedSearch.trim();
+      const res = await notesService.getNotes({
+        type,
+        status: statusFilter || undefined,
+        q: term || undefined,
+        page,
+        limit: LIMIT,
+      });
+      setNotes(res.data || []);
+      setPagination(readPagination(res));
     } catch (err) {
       setError(err.message || 'Error al cargar notas');
       toast.error('Error al cargar notas');
@@ -89,48 +104,23 @@ export default function NotesList({ type, title }) {
     }
   };
 
-  // ─── Filtro + orden + paginación client-side ───
-  // El backend ordena por fechaVencimiento ASC; en UI priorizamos notas
-  // vencidas (vencidas → pendientes → pagadas/canceladas) y dentro de
-  // cada grupo por fechaVencimiento ASC para que lo más urgente quede
-  // arriba, sin importar la paginación.
-  const filteredNotes = useMemo(() => {
-    const matched = !searchQuery ? notes : notes.filter(n =>
-      (n.contactName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (n.contactRfc || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (n.reference || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (n.concept || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (n.folio || '').toLowerCase().includes(searchQuery.toLowerCase())
-    );
-    return [...matched].sort((a, b) => {
-      const aOverdue = a.status !== 'paid' && a.status !== 'cancelled' && daysOverdue(a.dueDate) > 0;
-      const bOverdue = b.status !== 'paid' && b.status !== 'cancelled' && daysOverdue(b.dueDate) > 0;
-      if (aOverdue !== bOverdue) return aOverdue ? -1 : 1; // vencidas primero
-      const av = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;
-      const bv = b.dueDate ? new Date(b.dueDate).getTime() : Infinity;
-      return av - bv; // fechaVencimiento ASC
-    });
-  }, [notes, searchQuery]);
+  const loadTotals = async () => {
+    const [summaryRes, agingRes] = await Promise.all([
+      notesService.getSummary(type).catch(() => null),
+      notesService.getAging(type).catch(() => null),
+    ]);
+    if (summaryRes) setSummary(summaryRes);
+    setAging(agingRes?.buckets?.length ? agingRes : null);
+  };
 
-  const totalPages = Math.max(1, Math.ceil(filteredNotes.length / itemsPerPage));
-  const displayedNotes = filteredNotes.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
+  // Tras crear, editar, cancelar o abonar cambian tanto las filas como los
+  // totales; refrescar solo la lista dejaba las tarjetas del resumen viejas.
+  const refreshAll = () => Promise.all([loadNotes(), loadTotals()]);
 
-  // ─── Resumen (totales) ───
-  const summary = useMemo(() => {
-    const totalAmount = notes.reduce((s, n) => s + Number(n.amount || 0), 0);
-    const totalPaid   = notes.reduce((s, n) => s + Number(n.paidAmount || 0), 0);
-    const totalBalance = notes.reduce(
-      (s, n) => s + Number(n.balance ?? (n.amount - (n.paidAmount || 0))), 0
-    );
-    const overdue = notes.filter(n => {
-      const bal = Number(n.balance ?? (n.amount - (n.paidAmount || 0)));
-      return bal > 0 && daysOverdue(n.dueDate) > 0;
-    }).length;
-    return { totalAmount, totalPaid, totalBalance, overdue, count: notes.length };
-  }, [notes]);
+  // El filtro, el orden y los totales viven en el servidor: con la lista paginada
+  // ya no se puede ni filtrar ni sumar en el cliente sin perder registros. El
+  // orden global es fechaVencimiento ASC (lo fija el backend); el reordenamiento
+  // de "vencidas primero" solo tendría sentido dentro de cada página.
 
   // ─── Handlers CRUD ───
   const handleSave = async (data) => {
@@ -143,7 +133,7 @@ export default function NotesList({ type, title }) {
     }
     setEditingNote(null);
     setShowForm(false);
-    await loadNotes();
+    await refreshAll();
   };
 
   const handleCancel = async (note) => {
@@ -151,7 +141,7 @@ export default function NotesList({ type, title }) {
     try {
       await notesService.cancelNote(note._id, 'Cancelada desde POS', note.type || type);
       toast.success('Nota cancelada');
-      await loadNotes();
+      await refreshAll();
     } catch (err) {
       toast.error(err.message || 'Error al cancelar');
     }
@@ -166,7 +156,7 @@ export default function NotesList({ type, title }) {
       const updated = await notesService.getNoteById(paymentNote._id, noteType);
       setDetailNote(updated);
     }
-    await loadNotes();
+    await refreshAll();
   };
 
   // ─── Render ───
@@ -235,18 +225,18 @@ export default function NotesList({ type, title }) {
               type="text"
               placeholder="Buscar por contacto, RFC, referencia o concepto..."
               value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
             />
           </div>
           <div className="form-group" style={{ marginBottom: 0, minWidth: 160 }}>
             <label>Estado</label>
-            <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}>
+            <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
               {STATUS_OPTIONS.map(o => (
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
           </div>
-          <button type="button" className="btn" onClick={loadNotes} style={{ background: 'var(--gray-200)', color: 'var(--gray-700)' }}>
+          <button type="button" className="btn" onClick={refreshAll} style={{ background: 'var(--gray-200)', color: 'var(--gray-700)' }}>
             ↻ Refrescar
           </button>
         </div>
@@ -256,7 +246,7 @@ export default function NotesList({ type, title }) {
       <div className="card">
         {loading && notes.length === 0 ? (
           <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--gray-500)' }}>Cargando...</div>
-        ) : filteredNotes.length === 0 ? (
+        ) : notes.length === 0 ? (
           <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--gray-500)' }}>
             No hay notas {searchQuery || statusFilter ? 'con ese filtro' : 'registradas'}
           </div>
@@ -278,7 +268,7 @@ export default function NotesList({ type, title }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayedNotes.map((n) => {
+                  {notes.map((n) => {
                     const balance = Number(n.balance ?? (n.amount - (n.paidAmount || 0)));
                     const overdue = balance > 0 && daysOverdue(n.dueDate) > 0 && n.status !== 'cancelled';
                     return (
@@ -401,17 +391,14 @@ export default function NotesList({ type, title }) {
               </table>
             </div>
 
-            {totalPages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.5rem', marginTop: '1.25rem', flexWrap: 'wrap' }}>
-                <button className="btn" onClick={() => setCurrentPage(1)} disabled={currentPage === 1}>« Primera</button>
-                <button className="btn" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1}>‹ Anterior</button>
-                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-                  Página {currentPage} de {totalPages}
-                </span>
-                <button className="btn" onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages}>Siguiente ›</button>
-                <button className="btn" onClick={() => setCurrentPage(totalPages)} disabled={currentPage === totalPages}>Última »</button>
-              </div>
-            )}
+            <Pagination
+              page={pagination.page}
+              pages={pagination.pages}
+              total={pagination.total}
+              limit={pagination.limit}
+              label="notas"
+              onChange={setPage}
+            />
           </>
         )}
       </div>
@@ -437,7 +424,7 @@ export default function NotesList({ type, title }) {
         onClose={() => setDetailNote(null)}
         note={detailNote}
         onAddPayment={() => { setPaymentNote(detailNote); }}
-        onChanged={loadNotes}
+        onChanged={refreshAll}
       />
     </div>
   );

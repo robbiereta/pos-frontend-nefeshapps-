@@ -31,7 +31,7 @@ test('quick-add product modal: search flow', async ({ page }) => {
   // Stub products list / search
   await page.route('**/api/products**', async (route) => {
     const url = new URL(route.request().url());
-    const q = url.searchParams.get('search') || '';
+    const q = url.searchParams.get('searchQuery') || '';
     const products = stubSearchProducts(q);
     await route.fulfill({
       status: 200,
@@ -45,7 +45,7 @@ test('quick-add product modal: search flow', async ({ page }) => {
     });
   });
   await page.route('**/api/clients**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { clients: [] } }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [], pagination: { total: 0, page: 1, limit: 50, pages: 1 } }) }),
   );
   await page.route('**/api/users/emisor-config**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { rfc: 'XAXX010101000', nombre: 'Demo SA' } }) }),
@@ -119,7 +119,13 @@ test('quick-add product modal: create flow', async ({ page }) => {
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
-        body: JSON.stringify({ data: newProduct }),
+        // Contrato real del backend (productController.js createProduct):
+        // el producto viene ANIDADO en data.product, no plano en data.
+        body: JSON.stringify({
+          success: true,
+          message: 'Product created successfully',
+          data: { product: newProduct },
+        }),
       });
       return;
     }
@@ -131,7 +137,7 @@ test('quick-add product modal: create flow', async ({ page }) => {
     });
   });
   await page.route('**/api/clients**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { clients: [] } }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [], pagination: { total: 0, page: 1, limit: 50, pages: 1 } }) }),
   );
   await page.route('**/api/users/emisor-config**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { rfc: 'XAXX010101000', nombre: 'Demo SA' } }) }),

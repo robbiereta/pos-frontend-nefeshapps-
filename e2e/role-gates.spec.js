@@ -123,7 +123,7 @@ test.describe('Role gates — sub-user still has access to operational pages', (
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) })
       );
       await context.route('**/api/sales**', (route) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) })
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { sales: [], pagination: { total: 0, page: 1, limit: 20, pages: 1 } } }) })
       );
       await context.route(/\/api\/(cotizaciones|invoices|clients|categories|ticket-template)/, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) })

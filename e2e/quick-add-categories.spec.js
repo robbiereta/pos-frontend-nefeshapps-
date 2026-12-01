@@ -61,7 +61,13 @@ const stubApi = async (page, opts = {}) => {
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
-        body: JSON.stringify({ data: np }),
+        // Contrato real del backend (productController.js createProduct):
+        // el producto viene ANIDADO en data.product, no plano en data.
+        body: JSON.stringify({
+          success: true,
+          message: 'Product created successfully',
+          data: { product: np },
+        }),
       });
       return;
     }
@@ -72,7 +78,7 @@ const stubApi = async (page, opts = {}) => {
     });
   });
   await page.route('**/api/clients**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { clients: [] } }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [], pagination: { total: 0, page: 1, limit: 50, pages: 1 } }) }),
   );
   await page.route('**/api/users/emisor-config**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { rfc: 'XAXX010101000', nombre: 'Demo SA' } }) }),

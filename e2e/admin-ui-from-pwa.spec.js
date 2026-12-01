@@ -37,6 +37,8 @@ test('dashboard renders with the pwa page-title-hero', async ({ page }) => {
           { _id: 'inv-2', folio: 'A-0002', uuid: null, fecha: '2026-08-13T00:00:00Z', total: 980, status: 'pendiente' },
           { _id: 'inv-3', folio: 'A-0003', uuid: '66666666-7777-8888-9999-AAAAAAAAAAAA', fecha: '2026-08-14T00:00:00Z', total: 5420 },
         ],
+        // invoiceController devuelve pagination en la raíz, hermana de data.
+        pagination: { total: 3, page: 1, limit: 20, pages: 1 },
       }),
     }),
   );

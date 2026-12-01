@@ -1,6 +1,12 @@
 import { useState, useEffect } from 'react';
 import { invoiceService } from '../services/api';
+import { readPagination } from '../services/pagination.js';
 import { useToast } from '../components/ui/Toast.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
+import useDebouncedValue from '../hooks/useDebouncedValue.js';
+
+const LIMIT = 20;
+const EMPTY_FILTERS = { fechaInicio: '', fechaFin: '' };
 
 const formatDate = (dateStr) => {
   try {
@@ -17,42 +23,35 @@ const formatDate = (dateStr) => {
 
 export default function InvoiceList() {
   const [invoices, setInvoices] = useState([]);
-  const [displayedInvoices, setDisplayedInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const toast = useToast();
-  const [filters, setFilters] = useState({
-    fechaInicio: '',
-    fechaFin: '',
-  });
+  // `filters` es el borrador del formulario y `appliedFilters` lo que se consulta:
+  // van separados porque las fechas se aplican con un botón explícito, no en vivo.
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(10);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
+  const debouncedSearch = useDebouncedValue(searchQuery);
 
   useEffect(() => {
     fetchInvoices();
-  }, []);
+  }, [page, debouncedSearch, appliedFilters.fechaInicio, appliedFilters.fechaFin]);
 
-  useEffect(() => {
-    const filtered = invoices.filter(invoice =>
-      (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-    );
-
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    const endIndex = startIndex + itemsPerPage;
-    setDisplayedInvoices(filtered.slice(startIndex, endIndex));
-  }, [searchQuery, currentPage, invoices]);
-
-  const fetchInvoices = async (params = {}) => {
+  const fetchInvoices = async () => {
     setLoading(true);
     setError(null);
     try {
+      const params = { page, limit: LIMIT };
+      const term = debouncedSearch.trim();
+      if (term) params.searchQuery = term;
+      if (appliedFilters.fechaInicio) params.fechaInicio = appliedFilters.fechaInicio;
+      if (appliedFilters.fechaFin) params.fechaFin = appliedFilters.fechaFin;
       const response = await invoiceService.getInvoices(params);
-      setInvoices(response.data || response || []);
+      setInvoices(response.data || []);
+      setPagination(readPagination(response));
     } catch (err) {
       setError('Error al cargar las facturas');
       toast.error('Error al cargar las facturas');
@@ -70,12 +69,14 @@ export default function InvoiceList() {
 
   const handleApplyFilters = (e) => {
     e.preventDefault();
-    fetchInvoices(filters);
+    setPage(1);
+    setAppliedFilters(filters);
   };
 
   const handleClearFilters = () => {
-    setFilters({ fechaInicio: '', fechaFin: '' });
-    fetchInvoices();
+    setFilters(EMPTY_FILTERS);
+    setPage(1);
+    setAppliedFilters(EMPTY_FILTERS);
   };
 
   const getStatusClass = (invoice) => {
@@ -139,7 +140,7 @@ export default function InvoiceList() {
           value={searchQuery}
           onChange={(e) => {
             setSearchQuery(e.target.value);
-            setCurrentPage(1);
+            setPage(1);
           }}
           style={{
             width: '100%',
@@ -154,7 +155,11 @@ export default function InvoiceList() {
 
       <div className="card">
         {invoices.length === 0 ? (
-          <div className="empty-state">No hay facturas disponibles</div>
+          <div className="empty-state">
+            {searchQuery.trim()
+              ? `Sin resultados para "${searchQuery.trim()}"`
+              : 'No hay facturas disponibles'}
+          </div>
         ) : (
           <>
             <div style={{ overflowX: 'auto' }}>
@@ -177,7 +182,7 @@ export default function InvoiceList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayedInvoices.map((invoice, idx) => (
+                  {invoices.map((invoice, idx) => (
                   <tr key={invoice._id || invoice.uuid} style={{
                     borderBottom: '1px solid var(--gray-200)',
                     backgroundColor: idx % 2 === 0 ? 'white' : 'var(--gray-50)',
@@ -254,81 +259,14 @@ export default function InvoiceList() {
               </table>
             </div>
 
-            {Math.ceil(
-              invoices.filter(invoice =>
-                (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-              ).length / itemsPerPage
-            ) > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '20px', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => setCurrentPage(1)}
-                  disabled={currentPage === 1}
-                  style={{ padding: '8px 12px', opacity: currentPage === 1 ? 0.5 : 1, cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
-                  className="btn"
-                >
-                  ◀◀ Primera
-                </button>
-                <button
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  style={{ padding: '8px 12px', opacity: currentPage === 1 ? 0.5 : 1, cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
-                  className="btn"
-                >
-                  ◀ Anterior
-                </button>
-
-                <span style={{ margin: '0 8px', fontSize: '14px', fontWeight: '600' }}>
-                  Página {currentPage} de {Math.ceil(
-                    invoices.filter(invoice =>
-                      (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  )}
-                </span>
-
-                <button
-                  onClick={() => setCurrentPage(p => Math.min(Math.ceil(
-                    invoices.filter(invoice =>
-                      (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  ), p + 1))}
-                  disabled={currentPage === Math.ceil(
-                    invoices.filter(invoice =>
-                      (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  )}
-                  style={{ padding: '8px 12px', cursor: currentPage === Math.ceil(
-                    invoices.filter(invoice =>
-                      (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  ) ? 'not-allowed' : 'pointer', opacity: currentPage === Math.ceil(
-                    invoices.filter(invoice =>
-                      (invoice.folio || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.uuid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.nombre || invoice.receptorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (invoice.receptor?.rfc || invoice.receptorRfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  ) ? 0.5 : 1 }}
-                  className="btn"
-                >
-                  Siguiente ▶
-                </button>
-              </div>
-            )}
+            <Pagination
+              page={pagination.page}
+              pages={pagination.pages}
+              total={pagination.total}
+              limit={pagination.limit}
+              label="facturas"
+              onChange={setPage}
+            />
           </>
         )}
       </div>

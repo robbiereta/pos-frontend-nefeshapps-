@@ -90,9 +90,12 @@ export const authService = {
 };
 
 export const invoiceService = {
+  // Antes tenía `limit=100&page=1` hardcodeado en la URL y concatenaba los params
+  // detrás: salían claves duplicadas, Express las parseaba como array y el límite
+  // efectivo era siempre 100 (por eso Dashboard no recibía 5 facturas sino 100).
   getInvoices: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
-    return request(`/api/invoices?limit=100&page=1${query ? `&${query}` : ''}`).then(response => ({
+    return request(`/api/invoices${query ? `?${query}` : ''}`).then(response => ({
       ...response,
       data: response.data || []
     }));
@@ -187,9 +190,12 @@ export const salesService = {
       body: JSON.stringify(saleData),
     });
   },
-  getAllSales: async (params = { limit: 50, page: 1 }) => {
+  // Devuelve la respuesta completa ({ data: { sales, pagination } }) en vez del
+  // array desenvuelto, para que las páginas lean la metadata con readPagination()
+  // y paginen contra el servidor.
+  getAllSales: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
-    return request(`/api/sales?${query}`).then(response => response.data.sales);
+    return request(`/api/sales${query ? `?${query}` : ''}`);
   },
   getSaleById: async (id) => {
     return request(`/api/sales/${id}`);
@@ -236,7 +242,7 @@ export const cashDrawerService = {
       body: JSON.stringify(cutoffData),
     });
   },
-  getCutoffs: async (params = { limit: 50, page: 1 }) => {
+  getCutoffs: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return request(`/api/cash-drawer?${query}`);
   },
@@ -257,7 +263,7 @@ export const clientService = {
       body: JSON.stringify(clientData),
     });
   },
-  getAllClients: async (params = { limit: 50, page: 1 }) => {
+  getAllClients: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return request(`/api/clients?${query}`);
   },

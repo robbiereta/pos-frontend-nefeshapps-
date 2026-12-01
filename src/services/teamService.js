@@ -4,6 +4,8 @@
 // Sub-users can read the list (so the Settings page can show the
 // current team) but the role gates on the backend already restrict
 // the destructive actions.
+import { readPagination } from './pagination.js';
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5002';
 
 const authHeader = () => {
@@ -23,10 +25,17 @@ async function parseJson(response) {
 }
 
 export const teamService = {
-  async list() {
-    const res = await fetch(`${API_URL}/api/auth/team`, { headers: authHeader() });
+  async list({ page, limit } = {}) {
+    const params = {};
+    if (page) params.page = page;
+    if (limit) params.limit = limit;
+    const query = new URLSearchParams(params).toString();
+    const res = await fetch(`${API_URL}/api/auth/team${query ? `?${query}` : ''}`, { headers: authHeader() });
     const json = await parseJson(res);
-    return json.data || [];
+    return {
+      items: Array.isArray(json.data) ? json.data : [],
+      pagination: readPagination(json),
+    };
   },
 
   async create({ username, email, password, fullName, role }) {

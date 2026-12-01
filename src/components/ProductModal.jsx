@@ -36,8 +36,10 @@ export default function ProductModal({ product, onClose, onSave }) {
     let cancelled = false;
     (async () => {
       try {
-        const list = await categoryService.list({ includeInactive: false });
-        if (!cancelled) setCategories(Array.isArray(list) ? list : []);
+        // Límite explícito alto: el endpoint pagina (default 50) y un <select>
+        // necesita el catálogo completo para ser usable.
+        const { items } = await categoryService.list({ includeInactive: false, limit: 1000 });
+        if (!cancelled) setCategories(items);
       } catch {
         if (!cancelled) setCategories([]);
       }

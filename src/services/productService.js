@@ -50,6 +50,12 @@ async function request(endpoint, options = {}, retries = 3, delay = 1000) {
   }
 }
 
+// Los endpoints de UN solo producto responden { data: { product } }, anidado un
+// nivel más que los de lista ({ data: { products } }). Desenvolverlo aquí y no en
+// cada consumidor: dos páginas leían `res.data` como si fuera el producto y metían
+// al carrito un ítem con nombre, id y códigos SAT en undefined.
+const unwrapProduct = (res) => res?.data?.product ?? res?.data ?? res;
+
 export const productService = {
   // List products with pagination, filters, search
   getProducts: async (params = {}) => {
@@ -60,12 +66,12 @@ export const productService = {
 
   // Get single product by ID
   getProductById: async (id) => {
-    return request(`/api/products/${id}`);
+    return request(`/api/products/${id}`).then(unwrapProduct);
   },
 
   // Get product by SKU
   getProductBySku: async (sku) => {
-    return request(`/api/products/sku/${encodeURIComponent(sku)}`);
+    return request(`/api/products/sku/${encodeURIComponent(sku)}`).then(unwrapProduct);
   },
 
   // Create new product
@@ -73,7 +79,7 @@ export const productService = {
     return request('/api/products', {
       method: 'POST',
       body: JSON.stringify(productData),
-    });
+    }).then(unwrapProduct);
   },
 
   // Update existing product
@@ -81,7 +87,7 @@ export const productService = {
     return request(`/api/products/${id}`, {
       method: 'PUT',
       body: JSON.stringify(productData),
-    });
+    }).then(unwrapProduct);
   },
 
   // Soft delete product

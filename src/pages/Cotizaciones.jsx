@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { cotizacionService } from '../services/cotizacionService';
+import { readList, readPagination } from '../services/pagination.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import Button from '../components/ui/Button';
+import Pagination from '../components/ui/Pagination.jsx';
 import CotizacionModal from '../components/CotizacionModal';
 import CotizacionDetail from '../components/CotizacionDetail';
 import './Cotizaciones.css';
@@ -44,12 +46,11 @@ export default function Cotizaciones() {
         cotizacionService.list({ page, limit, estado: estadoFilter, searchQuery }),
         cotizacionService.stats().catch(() => null),
       ]);
-      const listRaw = listRes?.data?.cotizaciones;
-      const list = Array.isArray(listRaw) ? listRaw : [];
-      const pagination = listRes?.data?.pagination;
+      const list = readList(listRes, 'cotizaciones');
+      const pagination = readPagination(listRes);
       setItems(list);
-      setTotalPages(pagination.pages || 1);
-      setTotal(pagination.total || list.length);
+      setTotalPages(pagination.pages);
+      setTotal(pagination.total);
       if (statsRes?.data?.counts) setStats(statsRes.data.counts);
     } catch (err) {
       toast?.error?.(err.message);
@@ -186,11 +187,14 @@ export default function Cotizaciones() {
             </tbody>
           </table>
 
-          <div className="pagination">
-            <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>← Anterior</Button>
-            <span>Página {page} de {totalPages} ({total} total)</span>
-            <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Siguiente →</Button>
-          </div>
+          <Pagination
+            page={page}
+            pages={totalPages}
+            total={total}
+            limit={limit}
+            label="cotizaciones"
+            onChange={setPage}
+          />
         </>
       )}
 

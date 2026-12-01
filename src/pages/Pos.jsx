@@ -2,20 +2,44 @@ import { useState, useEffect } from 'react';
 import { salesService, userService, clientService } from '../services/api';
 import { productService } from '../services/productService';
 import { notesService } from '../services/notesService';
+import { readList, readPagination } from '../services/pagination.js';
 import BarcodeSearch from '../components/BarcodeSearch';
 import QuickAddProductModal from '../components/QuickAddProductModal';
 import Button from '../components/ui/Button';
 import { useToast } from '../components/ui/Toast.jsx';
+import useDebouncedValue from '../hooks/useDebouncedValue.js';
+
+const PRODUCT_LIMIT = 50;
+const CLIENT_LIMIT = 50;
+
+// Mapea un producto de la API al formato que consume el carrito del POS.
+const toPosProduct = (p) => ({
+  _id: p._id,
+  id: p._id,
+  nombre: p.nombre,
+  descripcion: p.descripcion || p.nombre,
+  valorUnitario: p.precioVenta || p.precioUnitario,
+  claveProdServ: p.claveProdServ || '01010101',
+  claveUnidad: p.claveUnidad || 'E48',
+  unidad: p.unidad || 'Pieza',
+  objetoImp: p.objetoImp || '02',
+  categoria: p.categoria || 'Productos',
+  sku: p.sku,
+});
 
 const Pos = () => {
   const [cart, setCart] = useState([]);
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [productsError, setProductsError] = useState(null);
+  const [productPage, setProductPage] = useState(1);
+  const [productPages, setProductPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [clients, setClients] = useState([]);
   const [loadingClients, setLoadingClients] = useState(true);
   const [selectedClientId, setSelectedClientId] = useState('default');
   const [clientSearch, setClientSearch] = useState('');
+  const debouncedClientSearch = useDebouncedValue(clientSearch);
   const [editingPriceId, setEditingPriceId] = useState(null);
   const [editingPriceValue, setEditingPriceValue] = useState('');
   const [customer, setCustomer] = useState({
@@ -33,22 +57,27 @@ const Pos = () => {
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const toast = useToast();
 
-  // Fetch products, clients, and emisor config on mount
+  // Fetch products and emisor config on mount
   useEffect(() => {
     fetchProducts();
-    fetchClients();
     fetchEmisorConfig();
   }, []);
 
-  const fetchClients = async () => {
+  // El buscador de clientes viaja al servidor: con la lista paginada, filtrar el
+  // arreglo local solo buscaría dentro de la primera página. Este effect también
+  // cubre la carga inicial (arranca con el término vacío).
+  useEffect(() => {
+    fetchClients(debouncedClientSearch);
+  }, [debouncedClientSearch]);
+
+  const fetchClients = async (term = '') => {
     try {
       setLoadingClients(true);
-      const response = await clientService.getAllClients({ limit: 100 });
-      // Backend returns { success, data: <clients[]>, pagination }. The
-      // defensive Array.isArray() here is for edge cases only (e.g. an
-      // unauthenticated 401 with a JSON body that doesn't match this
-      // shape). The contract is: response.data IS the array.
-      setClients(Array.isArray(response.data) ? response.data : []);
+      const params = { limit: CLIENT_LIMIT, page: 1 };
+      const trimmed = term.trim();
+      if (trimmed) params.searchQuery = trimmed;
+      const response = await clientService.getAllClients(params);
+      setClients(readList(response));
     } catch (err) {
       setClients([]);
     } finally {
@@ -91,11 +120,6 @@ const Pos = () => {
     }
   };
 
-  const filteredClients = clients.filter(client =>
-    client.nombre.toLowerCase().includes(clientSearch.toLowerCase()) ||
-    client.rfc.toLowerCase().includes(clientSearch.toLowerCase())
-  );
-
   const handleUpdateItemPrice = (itemId, newPrice) => {
     const price = parseFloat(newPrice);
     if (isNaN(price) || price <= 0) return;
@@ -128,34 +152,26 @@ const Pos = () => {
     setEditingPriceValue('');
   };
 
-  const fetchProducts = async () => {
+  // page > 1 acumula ("Cargar más") en vez de reemplazar: el catálogo del POS es
+  // un grid que el cajero recorre visualmente, no una tabla paginada.
+  const fetchProducts = async (page = 1) => {
     try {
-      setLoadingProducts(true);
-      setProductsError(null);
-      const response = await productService.getProducts({ limit: 100, activo: 'true' });
-      // Same contract: response.data.products is the array.
-      // Defensive guard only kicks in for unexpected response shapes.
-      const productsList = Array.isArray(response.data?.products)
-        ? response.data.products
-        : [];
+      if (page === 1) setLoadingProducts(true);
+      else setLoadingMore(true);
+      if (page === 1) setProductsError(null);
+      const response = await productService.getProducts({ page, limit: PRODUCT_LIMIT, activo: 'true' });
+      const posProducts = readList(response, 'products').map(toPosProduct);
 
-      // Map API products to POS format
-      const posProducts = productsList.map(p => ({
-        _id: p._id,
-        id: p._id,
-        nombre: p.nombre,
-        descripcion: p.descripcion || p.nombre,
-        valorUnitario: p.precioVenta || p.precioUnitario,
-        claveProdServ: p.claveProdServ || '01010101',
-        claveUnidad: p.claveUnidad || 'E48',
-        unidad: p.unidad || 'Pieza',
-        objetoImp: p.objetoImp || '02',
-        categoria: p.categoria || 'Productos',
-        sku: p.sku
-      }));
-
-      setProducts(posProducts);
+      setProducts(prev => (page === 1 ? posProducts : [...prev, ...posProducts]));
+      setProductPage(page);
+      setProductPages(readPagination(response).pages);
     } catch (err) {
+      // El catálogo de respaldo solo tiene sentido en la primera carga: si falla
+      // "Cargar más" no hay que pisar lo que el cajero ya tiene en pantalla.
+      if (page > 1) {
+        toast.error('No se pudieron cargar más productos.');
+        return;
+      }
       setProductsError('Error al cargar productos. Usando catálogo por defecto.');
       toast.warning('No se pudo cargar el catálogo. Usando productos por defecto.');
       // Fallback to default products
@@ -198,7 +214,8 @@ const Pos = () => {
         }
       ]);
     } finally {
-      setLoadingProducts(false);
+      if (page === 1) setLoadingProducts(false);
+      else setLoadingMore(false);
     }
   };
 
@@ -757,6 +774,18 @@ const Pos = () => {
               ))}
             </div>
           )}
+
+          {productPage < productPages && (
+            <div style={{ textAlign: 'center', marginTop: '12px' }}>
+              <Button
+                variant="secondary"
+                loading={loadingMore}
+                onClick={() => fetchProducts(productPage + 1)}
+              >
+                Cargar más productos (página {productPage} de {productPages})
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Cart Section - Modern Design */}
@@ -1092,8 +1121,8 @@ const Pos = () => {
                       >
                         PÚBLICO EN GENERAL
                       </div>
-                      {filteredClients.length > 0 ? (
-                        filteredClients.map(client => (
+                      {clients.length > 0 ? (
+                        clients.map(client => (
                           <div
                             key={client._id}
                             onClick={() => handleClientChange(client._id)}

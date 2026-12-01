@@ -1,73 +1,30 @@
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { salesService, invoiceService } from '../services/api';
+import { invoiceService } from '../services/api';
 import { useToast } from '../components/ui/Toast.jsx';
 
 export default function SaleToInvoice() {
   const location = useLocation();
   const saleFromLocation = location.state?.selectedSale;
-  const [sales, setSales] = useState([]);
   const [selectedSale, setSelectedSale] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [loadingSales, setLoadingSales] = useState(true);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const [progress, setProgress] = useState('');
   const [step, setStep] = useState('list');
   const toast = useToast();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filter, setFilter] = useState('all');
   const [showInvoicePrint, setShowInvoicePrint] = useState(false);
 
+  // Esta página no lista ventas: siempre entra con la venta ya elegida desde
+  // /ventas (navigate con state.selectedSale). El fetch de 100 ventas y el filtro
+  // local que había aquí alimentaban una UI que no existe, y el listado completo
+  // ya trae customer e items, que es todo lo que necesita el flujo de facturado.
   useEffect(() => {
-    fetchSales();
-    // Si la venta viene del router, preseleccionarla e ir al preview
     if (saleFromLocation) {
       setSelectedSale(saleFromLocation);
       setStep('preview');
     }
   }, []);
-
-  const fetchSales = async () => {
-    try {
-      setLoadingSales(true);
-      setError(null);
-      const data = await salesService.getAllSales({ limit: 100, page: 1 });
-
-      let salesArray = [];
-      if (Array.isArray(data)) {
-        salesArray = data;
-      } else if (data && typeof data === 'object') {
-        // Si es un objeto, intentar extraer el array
-        salesArray = data.sales || data.items || Object.values(data).find(v => Array.isArray(v)) || [];
-      }
-
-      setSales(salesArray);
-    } catch (err) {
-      setError('Error al cargar las ventas: ' + err.message);
-      toast.error('Error al cargar las ventas: ' + err.message);
-      setSales([]);
-    } finally {
-      setLoadingSales(false);
-    }
-  };
-
-  const filteredSales = sales.filter(sale => {
-    const matchesSearch = !searchTerm ||
-      sale.folio?.includes(searchTerm) ||
-      sale.customer?.nombre?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      sale.customer?.rfc?.includes(searchTerm);
-
-    const matchesFilter = filter === 'all' || sale.status === filter;
-
-    return matchesSearch && matchesFilter;
-  });
-
-  const handleSelectSale = (sale) => {
-    setSelectedSale(sale);
-    setStep('preview');
-    setError(null);
-  };
 
   const handleConvertToInvoice = async () => {
     if (!selectedSale) return;

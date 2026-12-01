@@ -33,7 +33,7 @@ test('pos page uses the pwa admin identity (hero + stat-card totals)', async ({ 
     }),
   );
   await page.route('**/api/clients**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { clients: [] } }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [], pagination: { total: 0, page: 1, limit: 50, pages: 1 } }) }),
   );
   await page.route('**/api/users/emisor-config**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { rfc: 'XAXX010101000', nombre: 'Demo SA' } }) }),

@@ -57,7 +57,7 @@ test.describe('Team management — owner view', () => {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ success: true, data: [ownerRendered, subUser] }),
+        body: JSON.stringify({ success: true, data: [ownerRendered, subUser], pagination: { total: 2, page: 1, limit: 20, pages: 1 } }),
       });
     });
     await visit(page, '/team');

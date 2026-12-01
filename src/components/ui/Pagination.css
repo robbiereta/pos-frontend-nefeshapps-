@@ -1,0 +1,35 @@
+/* Clase propia (no `.pagination`) para no chocar con los bloques legacy de
+   Products.css y Cotizaciones.css, que siguen scopesados a su markup viejo. */
+.ui-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ui-pagination__info {
+  font-size: var(--text-sm);
+  color: var(--neutral-600);
+}
+
+.ui-pagination__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ui-pagination__indicator {
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--neutral-700);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .ui-pagination { justify-content: center; }
+  .ui-pagination__info { width: 100%; text-align: center; }
+}

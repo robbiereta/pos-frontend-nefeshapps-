@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { productService } from '../services/productService';
+import { readList, readPagination } from '../services/pagination.js';
 import ProductModal from '../components/ProductModal';
 import QuantityModal from '../components/QuantityModal';
 import BarcodeSearch from '../components/BarcodeSearch';
 import ImportProductsModal from '../components/ImportProductsModal';
 import Button from '../components/ui/Button';
+import Pagination from '../components/ui/Pagination.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import './Products.css';
@@ -75,13 +77,12 @@ export default function Products() {
 
       const response = await productService.getProducts(params);
 
-      // Backend returns: { success: true, data: { products: [...], pagination: {...} } }
-      const productsList = response.data?.products || [];
-      const pagination = response.data?.pagination || {};
+      const productsList = readList(response, 'products');
+      const pagination = readPagination(response);
 
       setProducts(productsList);
-      setTotalPages(pagination.pages || 1);
-      setTotal(pagination.total || 0);
+      setTotalPages(pagination.pages);
+      setTotal(pagination.total);
 
       // Extract unique categories
       const uniqueCategories = [...new Set(productsList.map(p => p.categoria).filter(Boolean))];
@@ -489,31 +490,14 @@ export default function Products() {
               </tbody>
             </table>
 
-            {/* Pagination */}
-            <div className="pagination">
-              <div className="pagination-info">
-                Mostrando {(page - 1) * limit + 1} - {Math.min(page * limit, total)} de {total} productos
-              </div>
-              <div className="pagination-controls">
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                >
-                  Anterior
-                </button>
-                <span className="page-indicator">
-                  Página {page} de {totalPages}
-                </span>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                >
-                  Siguiente
-                </button>
-              </div>
-            </div>
+            <Pagination
+              page={page}
+              pages={totalPages}
+              total={total}
+              limit={limit}
+              label="productos"
+              onChange={setPage}
+            />
           </>
         )}
       </div>

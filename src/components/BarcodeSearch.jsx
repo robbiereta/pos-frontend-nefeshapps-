@@ -67,8 +67,7 @@ export default function BarcodeSearch({ localProducts = [], onProductFound, onEr
       let product = null;
       // Try the API first
       try {
-        const res = await productService.getProductBySku(needle);
-        product = res?.data || res;
+        product = await productService.getProductBySku(needle);
       } catch (_) {
         // API miss — fall through to local lookup
       }

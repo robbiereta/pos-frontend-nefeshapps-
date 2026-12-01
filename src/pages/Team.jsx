@@ -10,7 +10,10 @@
 // Button, status-pill, invoice-table).
 import { useEffect, useState } from 'react';
 import Button from '../components/ui/Button';
+import Pagination from '../components/ui/Pagination.jsx';
 import { teamService } from '../services/teamService';
+
+const LIMIT = 20;
 
 const ROLES = [
   { value: 'admin', label: 'Administrador', desc: 'Acceso total excepto gestión de equipo.' },
@@ -51,6 +54,8 @@ export default function Team() {
   const me = readUser();
   const isOwner = me?.role === 'owner' || me?.role === undefined;
   const [members, setMembers] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -64,8 +69,9 @@ export default function Team() {
     setLoading(true);
     setError(null);
     try {
-      const list = await teamService.list();
-      setMembers(Array.isArray(list) ? list : []);
+      const { items, pagination: meta } = await teamService.list({ page, limit: LIMIT });
+      setMembers(items);
+      setPagination(meta);
     } catch (e) {
       setError(e.message || 'No se pudo cargar el equipo.');
       setMembers([]);
@@ -74,7 +80,7 @@ export default function Team() {
     }
   };
 
-  useEffect(() => { fetchMembers(); }, []);
+  useEffect(() => { fetchMembers(); }, [page]);
 
   const onCreate = async (e) => {
     e.preventDefault();
@@ -221,12 +227,13 @@ export default function Team() {
       )}
 
       <section className="team-list">
-        <h2>Miembros ({members.length})</h2>
+        <h2>Miembros ({pagination.total})</h2>
         {loading ? (
           <p className="muted">Cargando…</p>
         ) : members.length === 0 ? (
           <p className="muted">Aún no hay usuarios en este tenant.</p>
         ) : (
+          <>
           <table className="invoice-table data-table">
             <thead>
               <tr>
@@ -294,6 +301,15 @@ export default function Team() {
               ))}
             </tbody>
           </table>
+          <Pagination
+            page={pagination.page}
+            pages={pagination.pages}
+            total={pagination.total}
+            limit={pagination.limit}
+            label="miembros"
+            onChange={setPage}
+          />
+          </>
         )}
       </section>
     </div>

@@ -1,8 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { productService } from '../services/productService';
 import { categoryService } from '../services/categoryService';
+import { readList, readPagination } from '../services/pagination.js';
 import { useToast } from './ui/Toast.jsx';
 import './Modal.css';
+
+const SEARCH_LIMIT = 20;
 
 /**
  * Quick-add product modal for the POS.
@@ -19,6 +22,8 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
   const [tab, setTab] = useState('search'); // 'search' | 'create'
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
+  const [resultPage, setResultPage] = useState(1);
+  const [resultPages, setResultPages] = useState(1);
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [quantity, setQuantity] = useState(1);
@@ -41,25 +46,30 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
     if (tab !== 'search') return undefined;
     if (!query.trim()) {
       setResults([]);
+      setResultPage(1);
+      setResultPages(1);
       return undefined;
     }
-    const timer = setTimeout(() => searchProducts(query), 300);
+    const timer = setTimeout(() => searchProducts(query, 1), 300);
     return () => clearTimeout(timer);
   }, [query, tab]);
 
-  const searchProducts = async (q) => {
+  // page > 1 acumula en vez de reemplazar: es un "Cargar más" sobre la misma búsqueda.
+  const searchProducts = async (q, page = 1) => {
     setLoadingSearch(true);
     try {
       const res = await productService.getProducts({
-        search: q.trim(),
-        limit: 20,
+        searchQuery: q.trim(),
+        limit: SEARCH_LIMIT,
         activo: 'true',
+        page,
       });
-      // response shape: { data: { products: [...], pagination } } per backend
-      const payload = res?.data?.products ?? res?.data ?? res?.products ?? [];
-      setResults(Array.isArray(payload) ? payload : []);
+      const list = readList(res, 'products');
+      setResults((prev) => (page === 1 ? list : [...prev, ...list]));
+      setResultPage(page);
+      setResultPages(readPagination(res).pages);
     } catch (err) {
-      setResults([]);
+      if (page === 1) setResults([]);
       toast.error(err?.message || 'Error al buscar productos');
     } finally {
       setLoadingSearch(false);
@@ -112,8 +122,10 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
     let cancelled = false;
     (async () => {
       try {
-        const list = await categoryService.list({ includeInactive: false });
-        if (!cancelled) setCategories(Array.isArray(list) ? list : []);
+        // Límite explícito alto: el endpoint pagina (default 50) y un <select>
+        // necesita el catálogo completo para ser usable.
+        const { items } = await categoryService.list({ includeInactive: false, limit: 1000 });
+        if (!cancelled) setCategories(items);
       } catch {
         if (!cancelled) setCategories([]);
       }
@@ -173,8 +185,7 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
         precioUnitario: parseFloat(formData.precioVenta),
         activo: true,
       };
-      const res = await productService.createProduct(payload);
-      const newProduct = res?.data ?? res;
+      const newProduct = await productService.createProduct(payload);
       const qty = Math.max(1, parseInt(quantity, 10) || 1);
       toast.success(`Producto "${newProduct.nombre}" creado`);
       onAddToCart(
@@ -297,6 +308,23 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
                   </div>
                 ))}
               </div>
+
+              {resultPage < resultPages && (
+                <button
+                  type="button"
+                  onClick={() => searchProducts(query, resultPage + 1)}
+                  disabled={loadingSearch}
+                  style={{
+                    width: '100%', marginTop: '10px', padding: '9px',
+                    background: '#fff', border: '1px solid #667eea', borderRadius: '8px',
+                    color: '#667eea', fontSize: '13px', fontWeight: '600',
+                    cursor: loadingSearch ? 'not-allowed' : 'pointer',
+                    opacity: loadingSearch ? 0.6 : 1,
+                  }}
+                >
+                  Cargar más resultados (página {resultPage} de {resultPages})
+                </button>
+              )}
 
               {query && !loadingSearch && results.length === 0 && (
                 <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '13px', color: '#666' }}>

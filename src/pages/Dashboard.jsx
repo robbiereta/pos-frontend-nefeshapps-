@@ -1,11 +1,15 @@
 import { useState, useEffect } from 'react';
 import { invoiceService } from '../services/api';
+import { readList } from '../services/pagination.js';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import { Skeleton, SkeletonStack } from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast.jsx';
+
+const RECENT_LIMIT = 5;
+const STATS_LIMIT = 500;
 
 function formatMoney(n) {
   const v = Number(n) || 0;
@@ -43,11 +47,13 @@ export default function Dashboard() {
 
   const fetchData = async () => {
     try {
-      const [invoicesResponse] = await Promise.all([
-        invoiceService.getInvoices({ limit: 5 }),
-      ]);
-      const invoices = invoicesResponse.data || invoicesResponse || [];
-      setRecentInvoices(invoices);
+      // La tarjeta "Facturas recientes" muestra 5, pero los KPIs son agregados y
+      // el backend no expone stats de facturas: se calculan sobre un lote acotado.
+      // Los cuatro salen del mismo arreglo para conservar el invariante
+      // total = timbradas + pendientes.
+      const response = await invoiceService.getInvoices({ limit: STATS_LIMIT });
+      const invoices = readList(response);
+      setRecentInvoices(invoices.slice(0, RECENT_LIMIT));
       setStats({
         total: invoices.length,
         stamped: invoices.filter(i => i.uuid).length,

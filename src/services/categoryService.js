@@ -6,6 +6,8 @@
 // from the chosen category; the backend then re-applies the
 // inheritance at write time (so a category rename in admin
 // doesn't accidentally mutate historical product SAT codes).
+import { readPagination } from './pagination.js';
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5002';
 
 const authHeader = () => {
@@ -25,13 +27,21 @@ async function parseJson(response) {
 }
 
 export const categoryService = {
-  async list({ includeInactive = false } = {}) {
-    const url = includeInactive
-      ? `${API_URL}/api/categories?activo=all`
-      : `${API_URL}/api/categories`;
-    const res = await fetch(url, { headers: authHeader() });
+  // Devuelve { items, pagination }. El backend pagina con default limit=50, así
+  // que los <select> de categoría deben pedir un límite explícito alto: sin eso
+  // el desplegable se truncaría en silencio a las primeras 50.
+  async list({ includeInactive = false, page, limit } = {}) {
+    const params = {};
+    if (includeInactive) params.activo = 'all';
+    if (page) params.page = page;
+    if (limit) params.limit = limit;
+    const query = new URLSearchParams(params).toString();
+    const res = await fetch(`${API_URL}/api/categories${query ? `?${query}` : ''}`, { headers: authHeader() });
     const json = await parseJson(res);
-    return Array.isArray(json.data) ? json.data : [];
+    return {
+      items: Array.isArray(json.data) ? json.data : [],
+      pagination: readPagination(json),
+    };
   },
 
   async create({ nombre, claveProdServ, claveUnidad, unidad, objetoImp = '02', tasaIVA = 0.16 }) {

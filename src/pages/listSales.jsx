@@ -1,13 +1,17 @@
 import { salesService } from '../services/api';
+import { readList, readPagination } from '../services/pagination.js';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../components/ui/Toast.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
+import useDebouncedValue from '../hooks/useDebouncedValue.js';
 import './ListSales.css';
+
+const LIMIT = 20;
 
 const ListSales = () => {
   const navigate = useNavigate();
-  const [allSales, setAllSales] = useState([]);
-  const [displayedSales, setDisplayedSales] = useState([]);
+  const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedSale, setSelectedSale] = useState(null);
@@ -15,16 +19,20 @@ const ListSales = () => {
   const [showDetails, setShowDetails] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(10);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
+  const debouncedSearch = useDebouncedValue(searchQuery);
 
   const getSales = async () => {
     try {
       setLoading(true);
       setError(null);
-      const salesData = await salesService.getAllSales({ limit: 1000 });
-      setAllSales(Array.isArray(salesData) ? salesData : []);
-      setCurrentPage(1);
+      const params = { page, limit: LIMIT };
+      const term = debouncedSearch.trim();
+      if (term) params.searchQuery = term;
+      const response = await salesService.getAllSales(params);
+      setSales(readList(response, 'sales'));
+      setPagination(readPagination(response));
     } catch (error) {
       setError(error.message || 'Error loading sales');
       toast.error(error.message || 'Error al cargar ventas');
@@ -35,27 +43,7 @@ const ListSales = () => {
 
   useEffect(() => {
     getSales();
-  }, []);
-
-  useEffect(() => {
-    const filtered = allSales.filter(sale =>
-      sale.folio.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (sale.customer?.nombre || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (sale.customer?.rfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-    );
-
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    const endIndex = startIndex + itemsPerPage;
-    setDisplayedSales(filtered.slice(startIndex, endIndex));
-  }, [searchQuery, currentPage, allSales]);
-
-  const totalPages = Math.ceil(
-    allSales.filter(sale =>
-      sale.folio.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (sale.customer?.nombre || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (sale.customer?.rfc || '').toLowerCase().includes(searchQuery.toLowerCase())
-    ).length / itemsPerPage
-  );
+  }, [page, debouncedSearch]);
 
   const handleViewDetails = (sale) => {
     setSelectedSale(sale);
@@ -75,9 +63,11 @@ const ListSales = () => {
 
     try {
       await salesService.deleteSale(saleId);
-      setAllSales(allSales.filter(s => s._id !== saleId));
       setShowDetails(false);
       setDeleteConfirm(null);
+      // Recargar en vez de filtrar el array local: el total y el número de
+      // páginas los manda el servidor y quedarían desincronizados.
+      await getSales();
       alert('Venta eliminada exitosamente');
     } catch (error) {
       console.error('Error deleting sale:', error);
@@ -92,7 +82,9 @@ const ListSales = () => {
   };
 
 
-  if (loading) {
+  // Solo pantalla completa de carga en el primer fetch; al cambiar de página o
+  // buscar se mantiene la tabla visible para que no parpadee.
+  if (loading && sales.length === 0) {
     return (
       <div style={{ padding: '20px' }}>
         <h1>Listar Ventas</h1>
@@ -129,7 +121,7 @@ const ListSales = () => {
           value={searchQuery}
           onChange={(e) => {
             setSearchQuery(e.target.value);
-            setCurrentPage(1);
+            setPage(1);
           }}
           style={{
             width: '100%',
@@ -142,8 +134,12 @@ const ListSales = () => {
         />
       </div>
 
-      {allSales.length === 0 ? (
-        <p>No hay ventas registradas</p>
+      {sales.length === 0 ? (
+        <p>
+          {searchQuery.trim()
+            ? `Sin resultados para "${searchQuery.trim()}"`
+            : 'No hay ventas registradas'}
+        </p>
       ) : (
         <div style={{ display: 'grid', gap: '12px' }}>
           <div style={{ overflowX: 'auto' }}>
@@ -160,7 +156,7 @@ const ListSales = () => {
                 </tr>
               </thead>
               <tbody>
-                {displayedSales.map(sale => (
+                {sales.map(sale => (
                   <tr key={sale._id || sale.id} style={{ borderBottom: '1px solid #eee', ':hover': { backgroundColor: '#f9f9f9' } }}>
                     <td style={{ padding: '12px' }}><strong>{sale.folio}</strong></td>
                     <td style={{ padding: '12px' }}>{sale.customer?.nombre || 'N/A'}</td>
@@ -281,71 +277,14 @@ const ListSales = () => {
             </table>
           </div>
 
-          {totalPages > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '20px', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => setCurrentPage(1)}
-                disabled={currentPage === 1}
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: currentPage === 1 ? '#ccc' : '#2c5aa0',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
-                }}
-              >
-                ◀◀ Primera
-              </button>
-              <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: currentPage === 1 ? '#ccc' : '#2c5aa0',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
-                }}
-              >
-                ◀ Anterior
-              </button>
-
-              <span style={{ margin: '0 8px', fontSize: '14px', fontWeight: '600' }}>
-                Página {currentPage} de {totalPages}
-              </span>
-
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: currentPage === totalPages ? '#ccc' : '#2c5aa0',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: currentPage === totalPages ? 'not-allowed' : 'pointer'
-                }}
-              >
-                Siguiente ▶
-              </button>
-              <button
-                onClick={() => setCurrentPage(totalPages)}
-                disabled={currentPage === totalPages}
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: currentPage === totalPages ? '#ccc' : '#2c5aa0',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: currentPage === totalPages ? 'not-allowed' : 'pointer'
-                }}
-              >
-                Última ▶▶
-              </button>
-            </div>
-          )}
+          <Pagination
+            page={pagination.page}
+            pages={pagination.pages}
+            total={pagination.total}
+            limit={pagination.limit}
+            label="ventas"
+            onChange={setPage}
+          />
         </div>
       )}
 
@@ -500,8 +439,11 @@ const ListSales = () => {
               {selectedSale.status !== 'facturado' && (
                 <button
                   onClick={() => {
+                    // Hay que pasar la venta: SaleToInvoice no tiene lista propia y
+                    // sin state.selectedSale cae directo en la pantalla de error.
+                    const sale = selectedSale;
                     closeDetails();
-                    navigate('/sale-to-invoice');
+                    navigate('/sale-to-invoice', { state: { selectedSale: sale } });
                   }}
                   style={{
                     padding: '10px 20px',

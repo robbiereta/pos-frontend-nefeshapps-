@@ -1,19 +1,24 @@
 import { useState, useEffect } from 'react';
 import { clientService } from '../services/api';
+import { readPagination } from '../services/pagination.js';
 import { useToast } from '../components/ui/Toast.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
+import useDebouncedValue from '../hooks/useDebouncedValue.js';
 import './ClientsPage.css';
+
+const LIMIT = 20;
 
 export default function ClientsPage() {
   const toast = useToast();
   const [clients, setClients] = useState([]);
-  const [displayedClients, setDisplayedClients] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(10);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
+  const debouncedSearch = useDebouncedValue(searchQuery);
   const [formData, setFormData] = useState({
     rfc: '',
     nombre: '',
@@ -28,27 +33,21 @@ export default function ClientsPage() {
     notas: '',
   });
 
+  // Búsqueda y página viven en el servidor: antes se pedían 50 clientes y se
+  // filtraba/paginaba en el navegador, así que el resto simplemente no existía.
   useEffect(() => {
     loadClients();
-  }, []);
-
-  useEffect(() => {
-    const filtered = clients.filter(client =>
-      client.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      client.rfc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (client.email || '').toLowerCase().includes(searchQuery.toLowerCase())
-    );
-
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    const endIndex = startIndex + itemsPerPage;
-    setDisplayedClients(filtered.slice(startIndex, endIndex));
-  }, [searchQuery, currentPage, clients]);
+  }, [page, debouncedSearch]);
 
   const loadClients = async () => {
     try {
       setLoading(true);
-      const response = await clientService.getAllClients();
-      setClients(response.data || []);
+      const params = { page, limit: LIMIT };
+      const term = debouncedSearch.trim();
+      if (term) params.searchQuery = term;
+      const response = await clientService.getAllClients(params);
+      setClients(Array.isArray(response.data) ? response.data : []);
+      setPagination(readPagination(response));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -347,7 +346,7 @@ export default function ClientsPage() {
       )}
 
       <div className="clients-list">
-        <h2>Lista de Clientes ({clients.length})</h2>
+        <h2>Lista de Clientes ({pagination.total})</h2>
 
         <input
           type="text"
@@ -355,7 +354,7 @@ export default function ClientsPage() {
           value={searchQuery}
           onChange={(e) => {
             setSearchQuery(e.target.value);
-            setCurrentPage(1);
+            setPage(1);
           }}
           style={{
             width: '100%',
@@ -371,7 +370,11 @@ export default function ClientsPage() {
         {loading ? (
           <p>Cargando...</p>
         ) : clients.length === 0 ? (
-          <p>No hay clientes registrados</p>
+          <p>
+            {searchQuery.trim()
+              ? `Sin resultados para "${searchQuery.trim()}"`
+              : 'No hay clientes registrados'}
+          </p>
         ) : (
           <>
             <table className="clients-table">
@@ -387,7 +390,7 @@ export default function ClientsPage() {
                 </tr>
               </thead>
               <tbody>
-                {displayedClients.map(client => (
+                {clients.map(client => (
                 <tr key={client._id}>
                   <td className="rfc">{client.rfc}</td>
                   <td className="nombre">{client.nombre}</td>
@@ -414,69 +417,14 @@ export default function ClientsPage() {
             </tbody>
           </table>
 
-            {Math.ceil(
-              clients.filter(client =>
-                client.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                client.rfc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (client.email || '').toLowerCase().includes(searchQuery.toLowerCase())
-              ).length / itemsPerPage
-            ) > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '20px', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => setCurrentPage(1)}
-                  disabled={currentPage === 1}
-                  className="btn"
-                  style={{ padding: '8px 12px', opacity: currentPage === 1 ? 0.5 : 1 }}
-                >
-                  ◀◀ Primera
-                </button>
-                <button
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="btn"
-                  style={{ padding: '8px 12px', opacity: currentPage === 1 ? 0.5 : 1 }}
-                >
-                  ◀ Anterior
-                </button>
-
-                <span style={{ margin: '0 8px', fontSize: '14px', fontWeight: '600' }}>
-                  Página {currentPage} de {Math.ceil(
-                    clients.filter(client =>
-                      client.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      client.rfc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (client.email || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  )}
-                </span>
-
-                <button
-                  onClick={() => setCurrentPage(p => Math.min(Math.ceil(
-                    clients.filter(client =>
-                      client.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      client.rfc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (client.email || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  ), p + 1))}
-                  disabled={currentPage === Math.ceil(
-                    clients.filter(client =>
-                      client.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      client.rfc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (client.email || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  )}
-                  className="btn"
-                  style={{ padding: '8px 12px', opacity: currentPage === Math.ceil(
-                    clients.filter(client =>
-                      client.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      client.rfc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (client.email || '').toLowerCase().includes(searchQuery.toLowerCase())
-                    ).length / itemsPerPage
-                  ) ? 0.5 : 1 }}
-                >
-                  Siguiente ▶
-                </button>
-              </div>
-            )}
+            <Pagination
+              page={pagination.page}
+              pages={pagination.pages}
+              total={pagination.total}
+              limit={pagination.limit}
+              label="clientes"
+              onChange={setPage}
+            />
           </>
         )}
       </div>

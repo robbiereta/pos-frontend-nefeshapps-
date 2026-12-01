@@ -2,7 +2,7 @@
  * Reporte de antigüedad de saldos.
  *
  * Props:
- *  - aging: objeto devuelto por notesService.getAging() o computeAgingClient()
+ *  - aging: { total, buckets } devuelto por notesService.getAging()
  *  - title: string opcional
  */
 export default function AgingReport({ aging, title = 'Antigüedad de Saldos' }) {
