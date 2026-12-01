@@ -25,15 +25,29 @@ const readUser = () => {
   }
 };
 
+// El backend renombró `role` → `tenantRole`: models/userModel.js ya no declara
+// `role` y controllers/teamController.js serializa a los miembros con
+// `tenantRole`. Toda la app debe leer el rol por esta función; si cada página
+// vuelve a escribir `user.role`, el gateo se apaga en silencio (undefined →
+// isAdmin false) y los botones desaparecen sin ningún error visible.
+//
+// El fallback 'owner' es para sesiones guardadas antes de la migración: RoleGuard
+// ya lo aplicaba, y el backend refuerza el rol real en cada request.
+export const ROLE_FALLBACK = 'owner';
+
+export function resolveRole(subject) {
+  return subject?.tenantRole || subject?.role || ROLE_FALLBACK;
+}
+
 export function useCurrentUser() {
   // Re-read on every render so a team-role change picked up by
   // the team list refresh immediately reflects in admin gating.
   const [user] = useState(() => readUser());
-  const role = user?.role;
+  const role = resolveRole(user);
   const isOwner = role === 'owner';
   const isAdmin = role === 'admin' || isOwner;
   const can = useCallback(
-    (allowed) => !allowed || allowed.length === 0 || (role && allowed.includes(role)),
+    (allowed) => !allowed || allowed.length === 0 || allowed.includes(role),
     [role]
   );
   return { user, role, isOwner, isAdmin, can };

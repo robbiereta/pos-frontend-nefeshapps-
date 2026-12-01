@@ -12,6 +12,7 @@
 //
 // If `allow` is omitted, any authenticated user passes.
 import { Navigate, useLocation } from 'react-router-dom';
+import { resolveRole } from '../hooks/useCurrentUser';
 
 const readUser = () => {
   try {
@@ -35,11 +36,8 @@ export default function RoleGuard({ allow, children }) {
     return children;
   }
 
-  // `role` on the user object is the tenantRole returned by the
-  // backend's team endpoints. Fall back to 'owner' for the very
-  // first login before the team list is fetched — the backend
-  // still enforces the real check on every request.
-  const role = user.role || 'owner';
+  // Único lector del rol en el cliente: ver hooks/useCurrentUser#resolveRole.
+  const role = resolveRole(user);
   if (!allow.includes(role)) {
     return <Navigate to="/" replace />;
   }

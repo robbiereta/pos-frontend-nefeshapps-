@@ -233,6 +233,17 @@ export const userService = {
       body: JSON.stringify(config),
     });
   },
+  // Configuración del storefront propio. Va autenticada (a diferencia de
+  // /api/store, que es pública y vive en services/storeService.js).
+  getStore: async () => {
+    return request('/api/users/me/store');
+  },
+  updateStore: async (config) => {
+    return request('/api/users/me/store', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
+  },
 };
 
 export const cashDrawerService = {

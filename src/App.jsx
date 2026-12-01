@@ -24,6 +24,13 @@ import RoleGuard from './components/RoleGuard';
 import NotesReceivable from './pages/NotesReceivable';
 import NotesPayable from './pages/NotesPayable';
 import NavbarModern from './components/NavbarModern';
+import StoreShell from './pages/store/StoreShell';
+import StoreCatalog from './pages/store/StoreCatalog';
+import StoreProduct from './pages/store/StoreProduct';
+import StoreCart from './pages/store/StoreCart';
+import StoreCheckout from './pages/store/StoreCheckout';
+import StoreConfirmation from './pages/store/StoreConfirmation';
+import StoreOrders from './pages/store/StoreOrders';
 // Keep legacy Navbar available if other modules import it indirectly.
 function Navbar() {
   const [isOpen, setIsOpen] = React.useState(false);
@@ -335,6 +342,18 @@ function App() {
             </ProtectedRoute>
           }
         />
+        {/* Tienda en línea: rutas PÚBLICAS, sin ProtectedRoute ni NavbarModern.
+            Van antes del catch-all, que manda a /dashboard y rebotaría al
+            comprador anónimo hacia el login del POS. */}
+        <Route path="/tienda/:slug" element={<StoreShell />}>
+          <Route index element={<StoreCatalog />} />
+          <Route path="producto/:id" element={<StoreProduct />} />
+          <Route path="carrito" element={<StoreCart />} />
+          <Route path="checkout" element={<StoreCheckout />} />
+          <Route path="gracias/:folio" element={<StoreConfirmation />} />
+          <Route path="pedidos" element={<StoreOrders />} />
+        </Route>
+
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </BrowserRouter>

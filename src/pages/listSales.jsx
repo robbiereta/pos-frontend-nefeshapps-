@@ -20,6 +20,9 @@ const ListSales = () => {
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
+  // 'all' porque el backend filtraba salesType='pos' por defecto y los pedidos
+  // de la tienda en línea (salesType 'online') no aparecían en ningún listado.
+  const [salesType, setSalesType] = useState('all');
   const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
   const debouncedSearch = useDebouncedValue(searchQuery);
 
@@ -27,7 +30,7 @@ const ListSales = () => {
     try {
       setLoading(true);
       setError(null);
-      const params = { page, limit: LIMIT };
+      const params = { page, limit: LIMIT, salesType };
       const term = debouncedSearch.trim();
       if (term) params.searchQuery = term;
       const response = await salesService.getAllSales(params);
@@ -43,7 +46,7 @@ const ListSales = () => {
 
   useEffect(() => {
     getSales();
-  }, [page, debouncedSearch]);
+  }, [page, debouncedSearch, salesType]);
 
   const handleViewDetails = (sale) => {
     setSelectedSale(sale);
@@ -114,17 +117,17 @@ const ListSales = () => {
         </button>
       </div>
 
-      <div style={{ marginBottom: '20px' }}>
+      <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <input
           type="text"
-          placeholder="Buscar por folio, cliente o RFC..."
+          placeholder="Buscar por folio, cliente, RFC o correo..."
           value={searchQuery}
           onChange={(e) => {
             setSearchQuery(e.target.value);
             setPage(1);
           }}
           style={{
-            width: '100%',
+            flex: '1 1 260px',
             padding: '10px 12px',
             fontSize: '14px',
             borderRadius: '4px',
@@ -132,6 +135,28 @@ const ListSales = () => {
             boxSizing: 'border-box'
           }}
         />
+        <select
+          value={salesType}
+          onChange={(e) => {
+            setSalesType(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filtrar por canal de venta"
+          style={{
+            padding: '10px 12px',
+            fontSize: '14px',
+            borderRadius: '4px',
+            border: '1px solid #ddd',
+            backgroundColor: '#fff',
+            cursor: 'pointer',
+          }}
+        >
+          <option value="all">Todos los canales</option>
+          <option value="pos">POS (mostrador)</option>
+          <option value="online">Tienda en línea</option>
+          <option value="phone">Teléfono</option>
+          <option value="other">Otras</option>
+        </select>
       </div>
 
       {sales.length === 0 ? (
@@ -159,7 +184,31 @@ const ListSales = () => {
                 {sales.map(sale => (
                   <tr key={sale._id || sale.id} style={{ borderBottom: '1px solid #eee', ':hover': { backgroundColor: '#f9f9f9' } }}>
                     <td style={{ padding: '12px' }}><strong>{sale.folio}</strong></td>
-                    <td style={{ padding: '12px' }}>{sale.customer?.nombre || 'N/A'}</td>
+                    <td style={{ padding: '12px' }}>
+                      {sale.customer?.nombre || 'N/A'}
+                      {(sale.salesType === 'online' || sale.origin === 'customer') && (
+                        <span
+                          title={sale.salesChannel ? `Canal: ${sale.salesChannel}` : 'Pedido de la tienda en línea'}
+                          style={{
+                            display: 'inline-block',
+                            marginLeft: '6px',
+                            padding: '2px 6px',
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            borderRadius: '4px',
+                            backgroundColor: '#eef2ff',
+                            color: '#4c51bf',
+                          }}
+                        >
+                          EN LÍNEA
+                        </span>
+                      )}
+                      {sale.customer?.email && (
+                        <div style={{ fontSize: '12px', color: '#888', marginTop: '2px' }}>
+                          {sale.customer.email}
+                        </div>
+                      )}
+                    </td>
                     <td style={{ padding: '12px', fontWeight: 'bold', color: '#2c5aa0' }}>
                       ${sale.total ? sale.total.toFixed(2) : '0.00'}
                     </td>
@@ -363,6 +412,16 @@ const ListSales = () => {
                   <p><strong>Método de Pago:</strong> {selectedSale.metodoPago || selectedSale.paymentMethod || 'PUE'}</p>
                   <p><strong>Forma de Pago:</strong> {selectedSale.formaPago || '01 - Efectivo'}</p>
                   <p><strong>Tipo de Venta:</strong> {selectedSale.salesType || selectedSale.source || 'pos'}</p>
+                  <p><strong>Origen:</strong> {selectedSale.origin === 'customer' ? 'Cliente (tienda en línea)' : 'Mostrador'}</p>
+                  {selectedSale.salesChannel && (
+                    <p><strong>Canal:</strong> {selectedSale.salesChannel}</p>
+                  )}
+                  {selectedSale.metadata?.entrega && (
+                    <p><strong>Entrega:</strong> {selectedSale.metadata.entrega === 'envio' ? `Envío${selectedSale.metadata.direccion ? ` — ${selectedSale.metadata.direccion}` : ''}` : 'Recogida en tienda'}</p>
+                  )}
+                  {selectedSale.notes && (
+                    <p><strong>Notas:</strong> {selectedSale.notes}</p>
+                  )}
                 </div>
               </div>
 

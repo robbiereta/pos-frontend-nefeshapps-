@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import Button from '../components/ui/Button';
 import Pagination from '../components/ui/Pagination.jsx';
 import { teamService } from '../services/teamService';
+import { resolveRole } from '../hooks/useCurrentUser';
 
 const LIMIT = 20;
 
@@ -52,7 +53,7 @@ const roleLabel = (role) => {
 
 export default function Team() {
   const me = readUser();
-  const isOwner = me?.role === 'owner' || me?.role === undefined;
+  const isOwner = resolveRole(me) === 'owner';
   const [members, setMembers] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
@@ -273,10 +274,10 @@ export default function Team() {
                         onClick={() => {
                           if (!isOwner || m.isOwner) return;
                           setEditingId(m._id);
-                          setEditRole(m.role);
+                          setEditRole(resolveRole(m));
                         }}
                       >
-                        {roleLabel(m.role)}
+                        {roleLabel(resolveRole(m))}
                       </span>
                     )}
                   </td>

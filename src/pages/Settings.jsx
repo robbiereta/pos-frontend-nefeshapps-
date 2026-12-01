@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { userService } from '../services/api';
 import { obtenerEstadoCsd, subirCsd } from '../services/csdService';
 import { useToast } from '../components/ui/Toast.jsx';
+import { resolveRole } from '../hooks/useCurrentUser';
 import Button from '../components/ui/Button';
 import './Settings.css';
 
@@ -49,6 +50,19 @@ export default function Settings() {
   const [csdCerFile, setCsdCerFile] = useState(null);
   const [csdKeyFile, setCsdKeyFile] = useState(null);
   const [csdPassword, setCsdPassword] = useState('');
+
+  // Tienda en línea
+  const [storeForm, setStoreForm] = useState({
+    slug: '',
+    publicUrl: '',
+    activa: false,
+    nombre: '',
+    descripcion: '',
+    logoUrl: '',
+    entrega: { pickup: true, envio: false },
+  });
+  const [storeLoading, setStoreLoading] = useState(false);
+  const [storeSaving, setStoreSaving] = useState(false);
 
   // Cargar datos al montar
   useEffect(() => {
@@ -203,6 +217,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (activeTab === 'csd') loadCsdEstado();
+    if (activeTab === 'store') loadStore();
   }, [activeTab]);
 
   const handleSubirCsd = async (e) => {
@@ -230,6 +245,53 @@ export default function Settings() {
       setCsdSubiendo(false);
     }
   };
+
+  // ── Tienda en línea ─────────────────────────────────────────────────
+  const loadStore = async () => {
+    try {
+      setStoreLoading(true);
+      const data = await userService.getStore();
+      const cfg = data?.data?.config || {};
+      setStoreForm({
+        slug: data?.data?.slug || '',
+        publicUrl: data?.data?.url || '',
+        activa: cfg.activa === true,
+        nombre: cfg.nombre || '',
+        descripcion: cfg.descripcion || '',
+        logoUrl: cfg.logoUrl || '',
+        entrega: { pickup: cfg.entrega?.pickup !== false, envio: cfg.entrega?.envio === true },
+      });
+    } catch (err) {
+      toast.error(err.message || 'Error cargando la configuración de la tienda');
+    } finally {
+      setStoreLoading(false);
+    }
+  };
+
+  const handleSaveStore = async (e) => {
+    e.preventDefault();
+    setStoreSaving(true);
+    try {
+      const data = await userService.updateStore({
+        slug: storeForm.slug.trim().toLowerCase(),
+        activa: storeForm.activa,
+        nombre: storeForm.nombre,
+        descripcion: storeForm.descripcion,
+        logoUrl: storeForm.logoUrl,
+        entrega: storeForm.entrega,
+      });
+      setStoreForm((f) => ({ ...f, publicUrl: data?.data?.url || f.publicUrl, slug: data?.data?.slug || f.slug }));
+      toast.success('Configuración de tienda guardada');
+    } catch (err) {
+      // SLUG_TAKEN / SLUG_RESERVED llegan con mensaje útil del backend.
+      toast.error(err.message || 'Error guardando la tienda');
+    } finally {
+      setStoreSaving(false);
+    }
+  };
+
+  const setStoreTextField = (key) => (e) =>
+    setStoreForm((f) => ({ ...f, [key]: e.target.value }));
 
   return (
     <div className="settings-container">
@@ -268,6 +330,12 @@ export default function Settings() {
             >
               Certificados (CSD)
             </button>
+            <button
+              className={`tab-btn ${activeTab === 'store' ? 'active' : ''}`}
+              onClick={() => setActiveTab('store')}
+            >
+              Tienda online
+            </button>
 
           </div>
 
@@ -288,7 +356,7 @@ export default function Settings() {
                   </div>
                   <div className="info-item">
                     <label>Rol</label>
-                    <p className="info-value">{user?.role}</p>
+                    <p className="info-value">{resolveRole(user)}</p>
                   </div>
                   <div className="info-item">
                     <label>Estado</label>
@@ -680,6 +748,147 @@ export default function Settings() {
                     {csdSubiendo ? 'Validando y guardando…' : csdEstado ? 'Reemplazar CSD' : 'Subir CSD'}
                   </Button>
                 </form>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: TIENDA EN LÍNEA */}
+          {activeTab === 'store' && (
+            <div className="tab-content">
+              <div className="card">
+                <h2>Tienda en línea</h2>
+                <p className="section-description">
+                  Publica tu catálogo en <code>/tienda/&lt;slug&gt;</code>. Los compradores no necesitan
+                  cuenta: el pedido entra a Ventas como origen «customer» y lo facturas después.
+                </p>
+
+                {storeLoading ? (
+                  <p>Cargando configuración…</p>
+                ) : (
+                  <form onSubmit={handleSaveStore} className="form-section">
+                    <div className="form-group">
+                      <label htmlFor="store_slug">Slug de la tienda *</label>
+                      <input
+                        id="store_slug"
+                        value={storeForm.slug}
+                        onChange={setStoreTextField('slug')}
+                        placeholder="cafelaesquina"
+                        maxLength={40}
+                        autoComplete="off"
+                      />
+                      <small>
+                        Solo minúsculas, números y guiones (2-40). Es la dirección pública de tu catálogo.
+                      </small>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="store_nombre">Nombre visible</label>
+                      <input
+                        id="store_nombre"
+                        value={storeForm.nombre}
+                        onChange={setStoreTextField('nombre')}
+                        placeholder={user?.fullName || 'Nombre de la tienda'}
+                        maxLength={120}
+                      />
+                      <small>Si lo dejas vacío se usa la razón social del emisor.</small>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="store_desc">Descripción</label>
+                      <textarea
+                        id="store_desc"
+                        rows={3}
+                        value={storeForm.descripcion}
+                        onChange={setStoreTextField('descripcion')}
+                        maxLength={500}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="store_logo">Logo (URL)</label>
+                      <input
+                        id="store_logo"
+                        value={storeForm.logoUrl}
+                        onChange={setStoreTextField('logoUrl')}
+                        placeholder="https://…/logo.png"
+                        maxLength={500}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label>Formas de entrega</label>
+                      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+                        <input
+                          type="checkbox"
+                          checked={storeForm.entrega.pickup}
+                          onChange={(e) => setStoreForm((f) => ({ ...f, entrega: { ...f.entrega, pickup: e.target.checked } }))}
+                        />
+                        Recogida en tienda
+                      </label>
+                      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400, marginTop: 6 }}>
+                        <input
+                          type="checkbox"
+                          checked={storeForm.entrega.envio}
+                          onChange={(e) => setStoreForm((f) => ({ ...f, entrega: { ...f.entrega, envio: e.target.checked } }))}
+                        />
+                        Envío a domicilio
+                      </label>
+                    </div>
+
+                    <div className="form-group">
+                      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+                        <input
+                          type="checkbox"
+                          checked={storeForm.activa}
+                          onChange={(e) => setStoreForm((f) => ({ ...f, activa: e.target.checked }))}
+                        />
+                        Tienda abierta al público
+                      </label>
+                      <small>
+                        Con esto apagado, la dirección pública responde «tienda no disponible».
+                      </small>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Button type="submit" variant="primary" loading={storeSaving} disabled={!storeForm.slug}>
+                        Guardar tienda
+                      </Button>
+                      {storeForm.publicUrl && (
+                        <>
+                          <a href={storeForm.publicUrl} target="_blank" rel="noopener noreferrer">
+                            <Button type="button" variant="secondary">Abrir mi tienda</Button>
+                          </a>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(window.location.origin + storeForm.publicUrl);
+                              toast.success('Enlace copiado');
+                            }}
+                          >
+                            Copiar enlace
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </form>
+                )}
+
+                <div className="info-grid" style={{ marginTop: '2rem' }}>
+                  <div className="info-item">
+                    <label>Qué ve el comprador</label>
+                    <p className="info-value" style={{ fontSize: '0.9rem', fontWeight: 400 }}>
+                      Nombre, descripción, SKU, precio, imagen y disponibilidad. Nunca se expone el
+                      costo, el margen ni el proveedor del producto.
+                    </p>
+                  </div>
+                  <div className="info-item">
+                    <label>Cobro</label>
+                    <p className="info-value" style={{ fontSize: '0.9rem', fontWeight: 400 }}>
+                      No se cobra en línea. El pedido queda «pendiente de facturar» y tú registras el pago.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}

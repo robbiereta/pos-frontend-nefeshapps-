@@ -3,6 +3,7 @@ import { productService } from '../services/productService';
 import { categoryService } from '../services/categoryService';
 import { readList, readPagination } from '../services/pagination.js';
 import { useToast } from './ui/Toast.jsx';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import './Modal.css';
 
 const SEARCH_LIMIT = 20;
@@ -14,11 +15,16 @@ const SEARCH_LIMIT = 20;
  *  - 🔍 Buscar:  search by name or SKU, then set qty + optional custom price
  *  - ✨ Crear:   inline-create a brand new product and add it to the cart
  *
+ * La pestaña Crear es solo de admin/owner: POST /api/products exige
+ * requireRole('admin','owner') en el backend, así que para un cajero era un
+ * botón visible que terminaba en 403. Buscar sí queda abierta.
+ *
  * The created/selected product is sent back via `onAddToCart(product, quantity)`
  * — the parent (Pos) is responsible for the cart merge / IVA math so this stays
  * consistent with the rest of the cart.
  */
 export default function QuickAddProductModal({ onClose, onAddToCart }) {
+  const { isAdmin } = useCurrentUser();
   const [tab, setTab] = useState('search'); // 'search' | 'create'
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -206,6 +212,9 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
   };
 
   const switchToCreate = () => {
+    // Único embudo hacia la pestaña Crear (tab y enlace "Créalo aquí"): el
+    // guard aquí impide que cualquier ruta futura se salte el gateo.
+    if (!isAdmin) return;
     setTab('create');
     setSelectedProduct(null);
     setFormData({ ...initialCreate, nombre: query });
@@ -238,13 +247,15 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
           >
             🔍 Buscar
           </button>
-          <button
-            type="button"
-            onClick={switchToCreate}
-            style={tabBtnStyle(tab === 'create')}
-          >
-            ✨ Crear nuevo
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={switchToCreate}
+              style={tabBtnStyle(tab === 'create')}
+            >
+              ✨ Crear nuevo
+            </button>
+          )}
         </div>
 
         {/* Body */}
@@ -327,16 +338,22 @@ export default function QuickAddProductModal({ onClose, onAddToCart }) {
               )}
 
               {query && !loadingSearch && results.length === 0 && (
-                <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '13px', color: '#666' }}>
-                  ¿No lo encontraste?{' '}
-                  <button
-                    type="button"
-                    onClick={switchToCreate}
-                    style={{ background: 'none', border: 'none', color: '#667eea', cursor: 'pointer', fontWeight: '600', textDecoration: 'underline' }}
-                  >
-                    Créalo aquí
-                  </button>
-                </p>
+                isAdmin ? (
+                  <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '13px', color: '#666' }}>
+                    ¿No lo encontraste?{' '}
+                    <button
+                      type="button"
+                      onClick={switchToCreate}
+                      style={{ background: 'none', border: 'none', color: '#667eea', cursor: 'pointer', fontWeight: '600', textDecoration: 'underline' }}
+                    >
+                      Créalo aquí
+                    </button>
+                  </p>
+                ) : (
+                  <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '13px', color: '#666' }}>
+                    No existe ningún producto con ese nombre o SKU. Pide a un administrador que lo dé de alta.
+                  </p>
+                )
               )}
             </div>
           )}
