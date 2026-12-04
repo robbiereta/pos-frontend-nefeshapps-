@@ -5,6 +5,7 @@ import { formatMoney } from './format';
 import Button from '../../components/ui/Button.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
 import { Skeleton } from '../../components/ui/Skeleton.jsx';
+import { getProductImageUrl } from '../../services/productImageService';
 
 export default function StoreCart() {
   const { slug } = useParams();
@@ -59,7 +60,7 @@ export default function StoreCart() {
             : items.map((item) => (
               <div key={item.productId} className="store-line">
                 <div className="store-line__thumb">
-                  {item.imagen ? <img className="store-line__thumb" src={item.imagen} alt="" /> : '📦'}
+                  {item.imagen ? <img className="store-line__thumb" src={getProductImageUrl(item.imagen)} alt="" /> : '📦'}
                 </div>
                 <div>
                   <div className="store-line__name">{item.nombre}</div>

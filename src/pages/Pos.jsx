@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { salesService, userService, clientService } from '../services/api';
 import { productService } from '../services/productService';
 import { notesService } from '../services/notesService';
+import { ticketTemplateService } from '../services/ticketTemplateService';
+import { buildReceiptHtml, saleToReceipt, printReceiptHtml } from '../utils/receiptHtml';
 import { readList, readPagination } from '../services/pagination.js';
 import BarcodeSearch from '../components/BarcodeSearch';
 import QuickAddProductModal from '../components/QuickAddProductModal';
@@ -52,6 +54,7 @@ const Pos = () => {
   });
   const [paymentMethod, setPaymentMethod] = useState('PUE');
   const [paymentForm, setPaymentForm] = useState('01');
+  const [amountReceived, setAmountReceived] = useState('');
   const [loading, setLoading] = useState(false);
   const [emisor, setEmisor] = useState(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -235,6 +238,13 @@ const Pos = () => {
     return total - tax; // Base amount without IVA
   };
 
+  // Efectivo recibido y cambio. Solo aplica a una venta de contado en
+  // efectivo: con tarjeta no hay cambio y en PPD no se cobra nada hoy.
+  const isCashPayment = paymentForm === '01' && paymentMethod === 'PUE';
+  const cashReceived = isCashPayment ? Math.max(0, parseFloat(amountReceived) || 0) : 0;
+  const cashChange = Math.round((cashReceived - calculateTotal()) * 100) / 100;
+  const cashMissing = cashReceived > 0 && cashChange < 0;
+
   // Add item to cart
   const addToCart = (product) => {
     const existing = cart.find(item => item.id === product.id);
@@ -395,208 +405,15 @@ const Pos = () => {
     setCart([]);
   };
 
-  // Generate thermal receipt
-  const generateThermalReceipt = (saleData, folio) => {
-    const total = calculateTotal();
-    const subtotal = calculateSubtotal();
-    const tax = calculateTax();
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('es-MX');
-    const timeStr = now.toLocaleTimeString('es-MX');
-
-    const receiptWidth = emisor?.receiptWidth || '58mm';
-    const fontSize = receiptWidth === '80mm' ? '11pt' : '10pt';
-    const padding = receiptWidth === '80mm' ? '5mm' : '4mm';
-
-    const receiptHTML = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8">
-        <title>Recibo POS</title>
-        <style>
-          * { margin: 0; padding: 0; }
-          body {
-            font-family: 'Courier New', monospace;
-            width: ${receiptWidth};
-            font-size: ${fontSize};
-            line-height: 1.2;
-          }
-          .receipt {
-            width: ${receiptWidth};
-            padding: ${padding};
-            text-align: center;
-          }
-          .header {
-            font-weight: bold;
-            margin-bottom: 4mm;
-            border-bottom: 1px dashed #000;
-            padding-bottom: 2mm;
-          }
-          .title { font-size: 12pt; font-weight: bold; }
-          .subtitle { font-size: 9pt; }
-          .folio-section {
-            margin: 4mm 0;
-            padding: 2mm 0;
-            border-bottom: 1px dashed #000;
-            border-top: 1px dashed #000;
-          }
-          .folio { font-weight: bold; font-size: 11pt; }
-          .date-time { font-size: 8pt; }
-          .items {
-            text-align: left;
-            margin: 4mm 0;
-            border-bottom: 1px dashed #000;
-            padding-bottom: 2mm;
-          }
-          .item-line {
-            display: flex;
-            justify-content: space-between;
-            font-size: 9pt;
-            margin-bottom: 1mm;
-          }
-          .item-desc { flex: 1; }
-          .item-qty { width: 25px; text-align: center; }
-          .item-price { width: 35px; text-align: right; }
-          .totals {
-            text-align: right;
-            margin: 4mm 0;
-            border-bottom: 1px solid #000;
-            padding-bottom: 2mm;
-          }
-          .total-line {
-            display: flex;
-            justify-content: space-between;
-            font-size: 9pt;
-            margin-bottom: 2mm;
-          }
-          .total-amount {
-            font-weight: bold;
-            font-size: 12pt;
-            margin: 2mm 0;
-          }
-          .customer-section {
-            text-align: left;
-            margin: 3mm 0;
-            padding: 2mm;
-            background-color: #f5f5f5;
-            border: 1px dashed #000;
-            font-size: 8pt;
-          }
-          .section-title {
-            font-weight: bold;
-            font-size: 8pt;
-            margin-bottom: 1mm;
-          }
-          .footer {
-            margin-top: 4mm;
-            font-size: 8pt;
-            text-align: center;
-          }
-          .divider {
-            border-top: 1px dashed #000;
-            margin: 2mm 0;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="receipt">
-          <div class="header">
-            ${emisor?.nombreComercial ? `<div class="title" style="font-size: 14pt;">${emisor.nombreComercial}</div>` : ''}
-            <div class="title">${emisor?.nombre || 'PUNTO DE VENTA'}</div>
-            <div class="subtitle">RFC: ${emisor?.rfc || 'N/A'}</div>
-            ${emisor?.regimenFiscal ? `<div class="subtitle" style="font-size: 7pt;">Régimen: ${emisor.regimenFiscal}</div>` : ''}
-            ${emisor?.calle ? `<div class="subtitle">${emisor.calle} ${emisor?.numeroExterior || ''}</div>` : ''}
-            ${emisor?.colonia ? `<div class="subtitle">${emisor.colonia}</div>` : ''}
-            ${emisor?.ciudad || emisor?.estado ? `<div class="subtitle">${emisor?.ciudad || ''} ${emisor?.estado || ''}</div>` : ''}
-            ${emisor?.codigoPostal ? `<div class="subtitle">CP: ${emisor.codigoPostal}</div>` : ''}
-          </div>
-
-          <div class="folio-section">
-            <div class="folio">Folio: ${folio}</div>
-            <div class="date-time">${dateStr} ${timeStr}</div>
-          </div>
-
-          <div class="customer-section">
-            <div class="section-title">CLIENTE:</div>
-            <div>${customer.nombre}</div>
-            <div>RFC: ${customer.rfc}</div>
-            ${customer.email ? `<div>Email: ${customer.email}</div>` : ''}
-          </div>
-
-          <div class="items">
-            ${cart.map((item, idx) => `
-              <div class="item-line">
-                <div class="item-desc">${item.descripcion}</div>
-              </div>
-              <div class="item-line">
-                <div class="item-qty">${item.cantidad}x</div>
-                <div class="item-price">$${(item.valorUnitario).toFixed(2)}</div>
-                <div class="item-price">=</div>
-                <div class="item-price">$${item.importe.toFixed(2)}</div>
-              </div>
-            `).join('')}
-          </div>
-
-          <div class="totals">
-            <div class="total-line">
-              <span>Subtotal:</span>
-              <span>$${subtotal.toFixed(2)}</span>
-            </div>
-            <div class="total-line">
-              <span>IVA (16%):</span>
-              <span>$${tax.toFixed(2)}</span>
-            </div>
-            <div class="divider"></div>
-            <div class="total-amount">
-              <div class="total-line">
-                <span>TOTAL:</span>
-                <span>$${total.toFixed(2)}</span>
-              </div>
-            </div>
-            <div class="total-line">
-              <span>Pago:</span>
-              <span>${paymentMethod === 'PUE' ? 'Pago único' : 'Pago diferido'}</span>
-            </div>
-          </div>
-
-          <div class="footer">
-            <div>${emisor?.receiptMessage || '¡Gracias por su compra!'}</div>
-            ${emisor?.telefonoFacturacion ? `<div style="margin-top: 2mm;">${emisor.telefonoFacturacion}</div>` : ''}
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    return receiptHTML;
-  };
-
-  // Print receipt on thermal printer (direct, no new tab)
-  const printThermalReceipt = (receiptHTML) => {
-    const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
-    document.body.appendChild(iframe);
-
-    iframe.onload = () => {
-      iframe.contentWindow.document.write(receiptHTML);
-      iframe.contentWindow.document.close();
-
-      setTimeout(() => {
-        iframe.contentWindow.print();
-        setTimeout(() => {
-          document.body.removeChild(iframe);
-        }, 100);
-      }, 250);
-    };
-
-    iframe.src = 'about:blank';
-  };
-
   // Process sale
   const processSale = async () => {
     if (cart.length === 0) {
       alert('El carrito está vacío');
+      return;
+    }
+
+    if (cashMissing) {
+      toast.error(`Faltan $${Math.abs(cashChange).toFixed(2)} para cubrir el total`);
       return;
     }
 
@@ -652,7 +469,12 @@ const Pos = () => {
         salesType: 'pos',
         origin: 'admin',
         notes: 'Venta generada desde POS',
-        source: 'pos-frontend'
+        source: 'pos-frontend',
+        // SalesData no tiene campos de efectivo; metadata es Mixed y de ahí los
+        // lee la reimpresión del ticket.
+        ...(cashReceived > 0
+          ? { metadata: { recibido: cashReceived, cambio: cashChange > 0 ? cashChange : 0 } }
+          : {}),
       };
 
       const response = await salesService.createSale(saleData);
@@ -693,15 +515,29 @@ const Pos = () => {
         }
       }
 
-      // Generate and print thermal receipt
-      const receiptHTML = generateThermalReceipt(saleData, saleFolio);
-      printThermalReceipt(receiptHTML);
+      // La plantilla se pide al momento de imprimir para que el ticket refleje
+      // el último diseño guardado; si el endpoint falla se imprime con la
+      // config del emisor.
+      const template = await ticketTemplateService.get().catch(() => null);
+      const savedTotal = Number(response.data?.total ?? total);
+
+      printReceiptHtml(buildReceiptHtml({
+        template,
+        emisor,
+        sale: saleToReceipt({
+          ...saleData,
+          folio: saleFolio,
+          total: savedTotal,
+          createdAt: response.data?.createdAt,
+        }),
+      }));
 
       const extraMsg = noteCreated
         ? `\nNota por cobrar: ${noteCreated.folio}`
         : '';
-      alert(`Venta procesada exitosamente!\nFolio: ${saleFolio}\nTotal: $${total.toFixed(2)}${extraMsg}`);
+      alert(`Venta procesada exitosamente!\nFolio: ${saleFolio}\nTotal: $${savedTotal.toFixed(2)}${extraMsg}`);
       clearCart();
+      setAmountReceived('');
 
     } catch (error) {
       alert('Error al procesar la venta: ' + error.message);
@@ -709,6 +545,8 @@ const Pos = () => {
       setLoading(false);
     }
   };
+
+  const sellDisabled = loading || cart.length === 0 || cashMissing;
 
   return (
     <div className="pos-page">
@@ -1072,6 +910,56 @@ const Pos = () => {
                     <option value="04">04 - Tarjeta crédito</option>
                     <option value="28">28 - Tarjeta débito</option>
                   </select>
+
+                  {isCashPayment && (
+                    <div style={{ marginTop: '10px' }}>
+                      <label
+                        htmlFor="amountReceived"
+                        style={{ fontSize: '12px', fontWeight: '600', color: '#495057', marginBottom: '6px', display: 'block' }}
+                      >
+                        Efectivo recibido
+                      </label>
+                      <input
+                        id="amountReceived"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder={calculateTotal().toFixed(2)}
+                        value={amountReceived}
+                        onChange={(e) => setAmountReceived(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          fontSize: '14px',
+                          borderRadius: '6px',
+                          border: `1px solid ${cashMissing ? '#f97066' : '#dee2e6'}`,
+                          backgroundColor: '#fff',
+                          boxSizing: 'border-box'
+                        }}
+                      />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setAmountReceived(calculateTotal().toFixed(2))}
+                          style={{ background: 'none', border: 'none', padding: 0, fontSize: '12px', fontWeight: '600', color: '#667eea', cursor: 'pointer' }}
+                        >
+                          Monto exacto
+                        </button>
+                        {cashMissing ? (
+                          <span style={{ fontSize: '12px', fontWeight: '600', color: '#b42318' }}>
+                            Faltan ${Math.abs(cashChange).toFixed(2)}
+                          </span>
+                        ) : cashReceived > 0 ? (
+                          <span style={{ fontSize: '12px' }}>
+                            Cambio: <strong style={{ color: 'var(--brand-500)' }}>${cashChange.toFixed(2)}</strong>
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '11px', color: '#868e96' }}>Opcional — se imprime en el ticket</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1187,22 +1075,22 @@ const Pos = () => {
               <div style={{ padding: '15px', display: 'flex', gap: '10px' }}>
                 <button
                   onClick={processSale}
-                  disabled={loading || cart.length === 0}
+                  disabled={sellDisabled}
                   style={{
                     flex: 1,
                     padding: '12px',
-                    background: loading || cart.length === 0 ? '#ccc' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                    background: sellDisabled ? '#ccc' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                     color: 'white',
                     border: 'none',
                     borderRadius: '8px',
                     fontSize: '14px',
                     fontWeight: '700',
-                    cursor: loading || cart.length === 0 ? 'not-allowed' : 'pointer',
+                    cursor: sellDisabled ? 'not-allowed' : 'pointer',
                     transition: 'all 0.3s',
-                    boxShadow: loading || cart.length === 0 ? 'none' : '0 4px 15px rgba(102, 126, 234, 0.3)'
+                    boxShadow: sellDisabled ? 'none' : '0 4px 15px rgba(102, 126, 234, 0.3)'
                   }}
-                  onMouseOver={(e) => !loading && cart.length > 0 && (e.target.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.4)')}
-                  onMouseOut={(e) => !loading && cart.length > 0 && (e.target.style.boxShadow = '0 4px 15px rgba(102, 126, 234, 0.3)')}
+                  onMouseOver={(e) => !sellDisabled && (e.target.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.4)')}
+                  onMouseOut={(e) => !sellDisabled && (e.target.style.boxShadow = '0 4px 15px rgba(102, 126, 234, 0.3)')}
                 >
                   {loading ? '⏳ Procesando...' : '✓ Vender'}
                 </button>

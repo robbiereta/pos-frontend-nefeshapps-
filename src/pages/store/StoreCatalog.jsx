@@ -9,6 +9,7 @@ import Pagination from '../../components/ui/Pagination.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
 import { Skeleton } from '../../components/ui/Skeleton.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
+import { getProductImageUrl } from '../../services/productImageService';
 
 const PAGE_SIZE = 24;
 
@@ -142,7 +143,7 @@ export default function StoreCatalog() {
               <article key={product._id} className="store-card">
                 <Link to={`/tienda/${slug}/producto/${product._id}`} className="store-card__media">
                   {product.imagenPrincipal ? (
-                    <img src={product.imagenPrincipal} alt={product.nombre} loading="lazy" />
+                    <img src={getProductImageUrl(product.imagenPrincipal)} alt={product.nombre} loading="lazy" />
                   ) : (
                     <span className="store-card__placeholder" aria-hidden>📦</span>
                   )}

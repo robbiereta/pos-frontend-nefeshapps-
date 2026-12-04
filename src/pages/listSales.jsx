@@ -1,4 +1,6 @@
-import { salesService } from '../services/api';
+import { salesService, userService } from '../services/api';
+import { ticketTemplateService } from '../services/ticketTemplateService';
+import { buildReceiptHtml, saleToReceipt, printReceiptHtml } from '../utils/receiptHtml';
 import { readList, readPagination } from '../services/pagination.js';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -24,6 +26,8 @@ const ListSales = () => {
   // de la tienda en línea (salesType 'online') no aparecían en ningún listado.
   const [salesType, setSalesType] = useState('all');
   const [pagination, setPagination] = useState({ page: 1, limit: LIMIT, total: 0, pages: 1 });
+  const [emisor, setEmisor] = useState(null);
+  const [printingId, setPrintingId] = useState(null);
   const debouncedSearch = useDebouncedValue(searchQuery);
 
   const getSales = async () => {
@@ -48,14 +52,34 @@ const ListSales = () => {
     getSales();
   }, [page, debouncedSearch, salesType]);
 
+  // El emisor es el respaldo del encabezado del ticket cuando la plantilla del
+  // tenant sigue en los valores demo.
+  useEffect(() => {
+    userService.getEmisorConfig()
+      .then((res) => setEmisor(res?.data || null))
+      .catch(() => setEmisor(null));
+  }, []);
+
   const handleViewDetails = (sale) => {
     setSelectedSale(sale);
     setShowDetails(true);
   };
 
-  const handlePrint = () => {
-    if (!selectedSale) return;
-    window.print();
+  // La venta se pide por id: el listado no trae subtotal ni impuestos, y sin
+  // ellos el ticket saldría sin desglose.
+  const handleReprint = async (sale) => {
+    try {
+      setPrintingId(sale._id);
+      const [saleRes, template] = await Promise.all([
+        salesService.getSaleById(sale._id),
+        ticketTemplateService.get().catch(() => null),
+      ]);
+      printReceiptHtml(buildReceiptHtml({ template, emisor, sale: saleToReceipt(saleRes.data) }));
+    } catch (error) {
+      toast.error(error.message || 'No se pudo reimprimir el ticket');
+    } finally {
+      setPrintingId(null);
+    }
   };
 
   const handleDelete = async (saleId) => {
@@ -241,70 +265,12 @@ const ListSales = () => {
                       </span>
                     </td>
                     <td style={{ padding: '12px', textAlign: 'center' }}>
-                      {sale.status !== 'facturado' ? (
-                        <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-                          <button
-                            onClick={() => handleViewDetails(sale)}
-                            style={{
-                              padding: '5px 8px',
-                              backgroundColor: '#6b7280',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '3px',
-                              cursor: 'pointer',
-                              fontSize: '0.75rem',
-                              transition: 'all 0.2s'
-                            }}
-                            onMouseOver={(e) => e.target.style.backgroundColor = '#4b5563'}
-                            onMouseOut={(e) => e.target.style.backgroundColor = '#6b7280'}
-                            title="Ver detalles"
-                          >
-                            👁️
-                          </button>
-                          <button
-                            onClick={() => navigate('/sale-to-invoice', { state: { selectedSale: sale } })}
-                            style={{
-                              padding: '5px 8px',
-                              backgroundColor: '#10b981',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '3px',
-                              cursor: 'pointer',
-                              fontSize: '0.75rem',
-                              fontWeight: '600',
-                              transition: 'all 0.2s'
-                            }}
-                            onMouseOver={(e) => e.target.style.backgroundColor = '#059669'}
-                            onMouseOut={(e) => e.target.style.backgroundColor = '#10b981'}
-                            title="Facturar directamente"
-                          >
-                            Facturar 
-                          </button>
-                          <button
-                            onClick={() => handleDelete(sale._id)}
-                            style={{
-                              padding: '5px 8px',
-                              backgroundColor: '#ef4444',
-                              color: 'whi te',
-                              border: 'none',
-                              borderRadius: '3px',
-                              cursor: 'pointer',
-                              fontSize: '0.75rem',
-                              transition: 'all 0.2s'
-                            }}
-                            onMouseOver={(e) => e.target.style.backgroundColor = '#dc2626'}
-                            onMouseOut={(e) => e.target.style.backgroundColor = '#ef4444'}
-                            title="Eliminar venta"
-                          >
-                            🗑️
-                          </button>
-                        </div>
-                      ) : (
+                      <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center', flexWrap: 'wrap' }}>
                         <button
                           onClick={() => handleViewDetails(sale)}
                           style={{
-                            padding: '5px 10px',
-                            backgroundColor: '#9ca3af',
+                            padding: '5px 8px',
+                            backgroundColor: '#6b7280',
                             color: 'white',
                             border: 'none',
                             borderRadius: '3px',
@@ -312,13 +278,73 @@ const ListSales = () => {
                             fontSize: '0.75rem',
                             transition: 'all 0.2s'
                           }}
-                          onMouseOver={(e) => e.target.style.backgroundColor = '#6b7280'}
-                          onMouseOut={(e) => e.target.style.backgroundColor = '#9ca3af'}
+                          onMouseOver={(e) => e.target.style.backgroundColor = '#4b5563'}
+                          onMouseOut={(e) => e.target.style.backgroundColor = '#6b7280'}
                           title="Ver detalles"
                         >
                           👁️
                         </button>
-                      )}
+                        <button
+                          onClick={() => handleReprint(sale)}
+                          disabled={printingId === sale._id}
+                          style={{
+                            padding: '5px 8px',
+                            backgroundColor: '#0ea5e9',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '3px',
+                            cursor: printingId === sale._id ? 'wait' : 'pointer',
+                            fontSize: '0.75rem',
+                            transition: 'all 0.2s'
+                          }}
+                          onMouseOver={(e) => e.target.style.backgroundColor = '#0284c7'}
+                          onMouseOut={(e) => e.target.style.backgroundColor = '#0ea5e9'}
+                          title="Reimprimir ticket"
+                        >
+                          {printingId === sale._id ? '⏳' : '🖨️'}
+                        </button>
+                        {sale.status !== 'facturado' && (
+                          <>
+                            <button
+                              onClick={() => navigate('/sale-to-invoice', { state: { selectedSale: sale } })}
+                              style={{
+                                padding: '5px 8px',
+                                backgroundColor: '#10b981',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '3px',
+                                cursor: 'pointer',
+                                fontSize: '0.75rem',
+                                fontWeight: '600',
+                                transition: 'all 0.2s'
+                              }}
+                              onMouseOver={(e) => e.target.style.backgroundColor = '#059669'}
+                              onMouseOut={(e) => e.target.style.backgroundColor = '#10b981'}
+                              title="Facturar directamente"
+                            >
+                              Facturar
+                            </button>
+                            <button
+                              onClick={() => handleDelete(sale._id)}
+                              style={{
+                                padding: '5px 8px',
+                                backgroundColor: '#ef4444',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '3px',
+                                cursor: 'pointer',
+                                fontSize: '0.75rem',
+                                transition: 'all 0.2s'
+                              }}
+                              onMouseOver={(e) => e.target.style.backgroundColor = '#dc2626'}
+                              onMouseOut={(e) => e.target.style.backgroundColor = '#ef4444'}
+                              title="Eliminar venta"
+                            >
+                              🗑️
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -519,18 +545,19 @@ const ListSales = () => {
                 </button>
               )}
               <button
-                onClick={handlePrint}
+                onClick={() => handleReprint(selectedSale)}
+                disabled={printingId === selectedSale._id}
                 style={{
                   padding: '10px 20px',
                   backgroundColor: '#28a745',
                   color: 'white',
                   border: 'none',
                   borderRadius: '4px',
-                  cursor: 'pointer',
+                  cursor: printingId === selectedSale._id ? 'wait' : 'pointer',
                   fontSize: '14px'
                 }}
               >
-                🖨️ Imprimir
+                {printingId === selectedSale._id ? '⏳ Imprimiendo…' : '🖨️ Reimprimir ticket'}
               </button>
               <button
                 onClick={() => handleDelete(selectedSale._id)}

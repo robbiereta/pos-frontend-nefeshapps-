@@ -8,6 +8,7 @@ import Badge from '../../components/ui/Badge.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
 import { Skeleton } from '../../components/ui/Skeleton.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
+import { getProductImageUrl } from '../../services/productImageService';
 
 export default function StoreProduct() {
   const { slug, id } = useParams();
@@ -76,7 +77,7 @@ export default function StoreProduct() {
         <div>
           <div className="store-detail__media">
             {image ? (
-              <img src={image} alt={product.nombre} />
+              <img src={getProductImageUrl(image)} alt={product.nombre} />
             ) : (
               <span className="store-card__placeholder" aria-hidden>📦</span>
             )}
@@ -86,7 +87,7 @@ export default function StoreProduct() {
               {gallery.map((img) => (
                 <img
                   key={img.url}
-                  src={img.url}
+                  src={getProductImageUrl(img.url)}
                   alt=""
                   className={`store-thumb ${image === img.url ? 'is-active' : ''}`}
                   onClick={() => setImage(img.url)}
